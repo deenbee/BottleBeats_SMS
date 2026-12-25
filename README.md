@@ -118,6 +118,10 @@ python tests/test_audio.py 0
 
 `carga` checks each game under load. The number, 0 to 7, picks the demo. `REGION` can be `Ntsc` or `Pal`.
 
+## Support the project
+
+If you enjoy Bottle Beats, you can support its development with a donation: [PayPal](https://www.paypal.com/paypalme/dnbstartrek).
+
 ## License
 
 [MIT](LICENSE) © Danubio Rodriguez
@@ -172,6 +176,10 @@ El control tiene dos botones: mantener **1** y después pulsar **2** reemplaza a
 - Prueba en una consola real
 - Sonido FM (YM2413) opcional
 - Conversor de canciones de Bottle Beats mini (`.btb`)
+
+### Colaborar
+
+Si te gusta Bottle Beats, puedes apoyar su desarrollo con una donación: [PayPal](https://www.paypal.com/paypalme/dnbstartrek).
 
 ### Licencia
 
