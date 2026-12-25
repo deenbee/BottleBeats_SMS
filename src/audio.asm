@@ -1,896 +1,965 @@
 ; ============================================================
-;  Motor de audio: se ejecuta una vez por cuadro dentro del NMI
-;  voz 0 = bajo (triangle), 1 = pulse 1, 2 = pulse 2
+;  Motor de audio para el PSG SN76489: una vez por cuadro, dentro de la interrupcion
+;  tono 1 = SYN1, tono 2 = SYN2, tono 3 = bajo y golpes de bateria, ruido = bateria
+;  El tono no baja de 109 Hz. El bajo profundo sale por el ruido periodico, que divide
+;  por 16 la frecuencia del tono 3, mientras la bateria no ocupe ese canal.
 ; ============================================================
-audio:
-  lda rng                  ; LFSR de 8 bits
-  asl a
-  bcc @r
-  eor #$1D
-@r:
-  sta rng
+; campos de cada voz (IX)
+STAGE = 0                  ; 0 nada, 1 ataque, 2 caida, 3 soltar
+LVL = 1
+NOTE = 2
+INST = 3                   ; desplazamiento en s_inst
+FX = 4
+PAR = 5
+PERL = 6
+PERH = 7
+WAVE = 8                   ; 0 square, 1 pluck, 2 buzz, 3 octave. En el bajo: 0 profundo, resto square
+TIME = 9
+ARP = 10
+RT = 11
+SW = 12
+VPH = 13
+GATE = 14
+OUTL = 15
+OUTH = 16
+VOL = 17
+VBIT = 18                  ; fijos: bit de silencio, pista en el patron, numero de pista
+VOFF = 19
+TRACK = 20
+VSIZE = 21
 
-  lda stop_req
-  beq @nostop
-  lda #0
-  sta stop_req
-  ldx #2
+PSG_T3 = $C0
+
+.ram
+V0:        .res VSIZE
+V1:        .res VSIZE
+V2:        .res VSIZE
+a_start:   .res 1
+stop_req:  .res 1
+a_step:    .res 1
+a_pat:     .res 1
+a_pos:     .res 1
+pv_req:    .res 1          ; $FF nada, 0-7 bateria, 8-10 melodia
+pv_note:   .res 1
+pv_inst:   .res 1
+pv_par:    .res 1
+aptr:      .res 2
+nptr:      .res 2
+tptr:      .res 2
+acc:       .res 2
+thr:       .res 2
+at0:       .res 1
+at1:       .res 1
+at_note:   .res 1
+at_inst:   .res 1
+at_par:    .res 1
+rng:       .res 1
+n_on:      .res 1
+n_att:     .res 1
+n_lane:    .res 1          ; fila que ocupa cada canal, para los vumetros
+n_vol:     .res 1
+t_on:      .res 1
+t_lane:    .res 1
+t_vol:     .res 1
+lastnz:    .res 1          ; ultimo control de ruido escrito
+led:       .res 11
+.code
+
+voice_init:
+  .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 1,32,0
+  .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 2,80,1
+  .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 4,128,2
+
+audio:
+  ld a,(rng)               ; LFSR de 8 bits
+  add a,a
+  jr nc,@r
+  xor $1D
+@r:
+  ld (rng),a
+
+  ld a,(stop_req)
+  or a
+  jr z,@nostop
+  xor a
+  ld (stop_req),a
+  ld ix,V0
+  ld de,VSIZE
+  ld b,3
 @rel:
-  lda v_stage,x
-  beq @r1
-  lda #3
-  sta v_stage,x
+  ld a,(ix+STAGE)
+  or a
+  jr z,@r1
+  ld (ix+STAGE),3
 @r1:
-  dex
-  bpl @rel
+  add ix,de
+  djnz @rel
 @nostop:
 
-  lda play
-  beq @idle
-  lda a_start
-  beq @tick
-  lda #0
-  sta a_start
-  sta acc_lo
-  sta acc_hi
-  jsr set_thr0
-  jsr do_step
-  jmp @idle
+  ld a,(play)
+  or a
+  jr z,@idle
+  ld a,(a_start)
+  or a
+  jr z,@tick
+  xor a
+  ld (a_start),a
+  ld h,a
+  ld l,a
+  ld (acc),hl
+  call set_thr0
+  call do_step
+  jr @idle
 @tick:
-  lda acc_lo
-  clc
-  adc s_bpm
-  sta acc_lo
-  bcc @nc
-  inc acc_hi
-@nc:
-  lda acc_lo
-  sec
-  sbc thr_lo
-  tax
-  lda acc_hi
-  sbc thr_hi
-  bcc @idle
-  sta acc_hi
-  stx acc_lo
-  jsr set_thr
-  jsr do_step
+  ld hl,(acc)
+  ld a,(s_bpm)
+  ld e,a
+  ld d,0
+  add hl,de
+  ld (acc),hl
+  ld de,(thr)
+  or a
+  sbc hl,de
+  jr c,@idle
+  ld (acc),hl
+  call set_thr
+  call do_step
 @idle:
-  lda dmc_t
-  beq @nd
-  dec dmc_t
-@nd:
-  jsr do_preview
-  jsr drums_out
-  ldx #2
-@v:
-  jsr voice
-  dex
-  bpl @v
-  jsr voices_out
-  ldx #10
+  call do_preview
+  call drums_out
+  ld ix,V0
+  call voice
+  ld ix,V1
+  call voice
+  ld ix,V2
+  call voice
+  call voices_out
+  ld hl,led
+  ld b,11
 @ld:
-  lda led,x
-  beq @ln
-  dec led,x
+  ld a,(hl)
+  or a
+  jr z,@ln
+  dec (hl)
 @ln:
-  dex
-  bpl @ld
-  rts
+  inc hl
+  djnz @ld
+  ret
 
-; pasos/cuadro = BPM*4/60 / fps = BPM / (fps*15): 901 a 60 Hz, 750 a 50 Hz
+; pasos/cuadro = BPM*4/60 / fps = BPM / (fps*15)
 ; El swing alarga los pasos impares (1,3,5...) y acorta los pares
 set_thr:
-  lda s_swing
-  asl a
-  asl a
-  asl a
-  asl a
-  sta at0
-  lda a_step               ; paso que esta por sonar
-  lsr a
-  bcs @short
-  jmp set_thr0a
-@short:
-  lda base_lo
-  sec
-  sbc at0
-  sta thr_lo
-  lda base_hi
-  sbc #0
-  sta thr_hi
-  rts
+  ld a,(a_step)            ; paso que esta por sonar
+  rra
+  jr nc,set_thr0
+  call swing
+  or a
+  sbc hl,de
+  ld (thr),hl
+  ret
 set_thr0:
-  lda s_swing
-  asl a
-  asl a
-  asl a
-  asl a
-  sta at0
-set_thr0a:
-  lda base_lo
-  clc
-  adc at0
-  sta thr_lo
-  lda base_hi
-  adc #0
-  sta thr_hi
-  rts
+  call swing
+  add hl,de
+  ld (thr),hl
+  ret
+; HL = base, DE = swing * 16
+swing:
+  ld a,(s_swing)
+  add a,a
+  add a,a
+  add a,a
+  add a,a
+  ld e,a
+  ld d,0
+  ld hl,(base)
+  ret
 
 ; ------------------------------------------------------------
 do_step:
-  ldx a_pat
-  stx vis_pat
-  lda pat_lo,x
-  sta aptr
-  lda pat_hi,x
-  sta aptr+1
-  lda a_pos
-  sta vis_pos
-  ldy a_step
-  sty vis_step
+  ld a,(a_pat)
+  ld (vis_pat),a
+  call pat_addr
+  ld (aptr),hl
+  ld a,(a_pos)
+  ld (vis_pos),a
+  ld a,(a_step)
+  ld (vis_step),a
   ; baterias
-  lda mute_d
-  eor #$FF
-  and (aptr),y
-  beq @nodr
-  inc g_trig               ; para el juego
-  pha
-  tya
-  ora #16
-  tay
-  lda (aptr),y
-  sta at1
-  pla
-  jsr drum_hit
+  ld e,a
+  ld d,0
+  add hl,de
+  ld a,(mute_d)
+  cpl
+  and (hl)
+  jr z,@nodr
+  ld de,16
+  add hl,de
+  ld b,(hl)
+  ld hl,g_trig             ; para los juegos
+  inc (hl)
+  call drum_hit
 @nodr:
   ; melodia
-  ldx #2
-@m:
-  lda bits,x
-  and mute_m
-  bne @mn
-  lda voff,x
-  clc
-  adc vis_step
-  tay
-  lda (aptr),y
-  sta at_note
-  tya
-  clc
-  adc #16
-  tay
-  lda (aptr),y
-  sta at_inst
-  tya
-  clc
-  adc #16
-  tay
-  lda (aptr),y
-  sta at_par
-  lda #0
-  sta v_gate,x
-  jsr trig
-@mn:
-  dex
-  bpl @m
+  ld ix,V2
+  call @mel
+  ld ix,V1
+  call @mel
+  ld ix,V0
+  call @mel
   ; avanzar
-  inc a_step
-  ldx a_pat
-  lda a_step
-  cmp s_plen,x
-  bcc @x
-  lda #0
-  sta a_step
-  lda play
-  cmp #2
-  beq @song
-  lda cur_pat              ; el patron elegido entra al terminar el actual
-  sta a_pat
-@x:
-  rts
+  ld a,(a_pat)
+  ld hl,s_plen
+  rst $08
+  ld b,a
+  ld hl,a_step
+  inc (hl)
+  ld a,(hl)
+  cp b
+  ret c
+  ld (hl),0
+  ld a,(play)
+  cp 2
+  jr z,@song
+  ld a,(cur_pat)           ; el patron elegido entra al terminar el actual
+  ld (a_pat),a
+  ret
 @song:
-  ldx a_pos
-  inx
-  cpx s_len
-  bcc @sp
-  ldx #0
+  ld a,(s_len)
+  ld b,a
+  ld a,(a_pos)
+  inc a
+  cp b
+  jr c,@sp
+  xor a
 @sp:
-  stx a_pos
-  lda s_order,x
-  sta a_pat
-  rts
+  ld (a_pos),a
+  ld hl,s_order
+  rst $08
+  ld (a_pat),a
+  ret
+@mel:
+  ld a,(mute_m)
+  and (ix+VBIT)
+  ret nz
+  ld a,(vis_step)
+  add a,(ix+VOFF)
+  ld hl,(aptr)
+  ld e,a
+  ld d,0
+  add hl,de
+  ld de,16
+  ld a,(hl)
+  ld (at_note),a
+  add hl,de
+  ld a,(hl)
+  ld (at_inst),a
+  add hl,de
+  ld a,(hl)
+  ld (at_par),a
+  ld (ix+GATE),d
+  jp trig
 
 ; ------------------------------------------------------------
 ; Prueba de un sonido con el secuenciador parado
 do_preview:
-  ldx pv_req
-  bmi @x
-  lda #$FF
-  sta pv_req
-  cpx #8
-  bcs @mel
-  lda #$FF
-  sta at1
-  lda bits,x
-  jmp drum_hit
+  ld a,(pv_req)
+  cp $FF
+  ret z
+  ld hl,pv_req
+  ld (hl),$FF
+  cp 8
+  jr nc,@mel
+  ld hl,bits
+  rst $08
+  ld b,$FF
+  jr drum_hit
 @mel:
-  txa
-  sec
-  sbc #8
-  tax
-  lda pv_note
-  sta at_note
-  lda pv_inst
-  sta at_inst
-  lda pv_par
-  sta at_par
-  lda #24
-  sta v_gate,x
-  jmp trig
-@x:
-  rts
+  sub 8
+  ld ix,V0
+  jr z,@v
+  ld ix,V1
+  dec a
+  jr z,@v
+  ld ix,V2
+@v:
+  ld hl,(pv_note)          ; nota e instrumento
+  ld (at_note),hl
+  ld a,(pv_par)
+  ld (at_par),a
+  ld (ix+GATE),24
+  jp trig
 
 ; ------------------------------------------------------------
-; A = mascara de filas, at1 = mascara de acentos
+; A = mascara de filas, B = mascara de acentos
 drum_hit:
-  sta at0
-  lda rmode                ; en la carrera el DMC no se usa: SMPL suena con noise y triangle
-  beq @dm
-  lda at0
-  bpl @dm
-  and #$7F
-  ora #1
-  ldx at1
-  bpl @ds
-  eor #3                   ; con acento era el snare
-@ds:
-  sta at0
-  lda at1
-  ora #3
-  sta at1
-@dm:
-  lda s_mix+1              ; snare en volumen 0: tampoco suena su golpe de triangle
-  cmp #15
-  bne @sn
-  lda at0
-  and #$FD
-  sta at0
+  ld c,a
+  ld a,(s_mix+1)           ; snare en volumen 0: tampoco tapa al resto
+  cp 15
+  jr nz,@sn
+  res 1,c
 @sn:
-  lda at0
-  ; leds
-  ldx #7
+  ld hl,led                ; leds
+  ld a,c
+  ld d,8
 @ld:
-  asl a
-  bcc @l1
-  pha
-  lda #6
-  sta led,x
-  pla
+  rra
+  jr nc,@l1
+  ld (hl),6
 @l1:
-  dex
-  bpl @ld
-  ; noise: gana la primera fila de la lista
-  ldx #0
+  inc hl
+  dec d
+  jr nz,@ld
+  ; --- ruido: SMPL con acento, y si no la primera fila de la lista
+  ld a,b
+  and c
+  ld de,1*256+7            ; D = sonido, E = fila
+  jp m,@loud
+  ld hl,nz_list
 @n:
-  lda nz_bit,x
-  and at0
-  bne @nf
-  inx
-  cpx #6
-  bcc @n
-  bcs @tri
-@nf:
-  ldy nz_idx,x
-  sty n_lane
-  and at1
-  beq @soft
-  lda #0
-  beq @st
-@soft:
-  lda #3
-@st:
-  sta n_att
-  lda nmac_lo,y
-  sta nptr
-  lda nmac_hi,y
-  sta nptr+1
-  lda #0
-  sta n_pos
-  lda #1
-  sta n_on
-@tri:
-  ldx #0
-@t:
-  lda tr_bit,x
-  and at0
-  bne @tf
-  inx
-  cpx #3
-  bcc @t
-  bcs @dmc
-@tf:
-  ldy tr_idx,x
-  lda tmac_lo,y
-  sta tptr
-  lda tmac_hi,y
-  sta tptr+1
-  lda #0
-  sta t_pos
-  lda tr_lane,x
-  sta t_lane
-  lda #1
-  sta t_on
-@dmc:
-  lda at0
-  bpl @x
-  ldx #0                   ; sin acento: kick, con acento: snare
-  lda at1
-  bpl @k
-  inx
-@k:
-  lda #$0F
-  sta $4015
-  sta $4010
-  lda dmc_addr,x
-  sta $4012
-  lda dmc_len,x
-  sta $4013
-  lda #$1F
-  sta $4015
-  lda #8
-  sta dmc_t
-@x:
-  rts
+  ld a,(hl)
+  inc hl
+  or a
+  jr z,@nolist
+  ld d,(hl)                ; en la lista el sonido es el numero de fila
+  inc hl
+  and c
+  jr z,@n
+  ld e,d
+  and b
+@loud:
+  ld a,0
+  jr nz,@att
+  ld a,3
+@att:
+  ld (n_att),a
+  jr @nset
+@nolist:
+  bit 7,c                  ; SMPL sin acento: el click del kick
+  jr z,@tone
+  ld d,0
+  xor a
+  ld (n_att),a
+@nset:
+  ld a,e
+  ld (n_lane),a
+  ld a,d
+  ld hl,nmac
+  rst $10
+  ld (nptr),hl
+  ld a,1
+  ld (n_on),a
+@tone:
+  ; --- tono 3: SMPL, kick, snare, tom
+  bit 7,c
+  jr z,@tl
+  ld de,3*256+7
+  bit 7,b
+  jr z,@tset
+  ld d,1
+  jr @tset
+@tl:
+  ld de,0
+  bit 0,c
+  jr nz,@tset
+  ld de,1*256+1
+  bit 1,c
+  jr nz,@tset
+  ld de,2*256+5
+  bit 5,c
+  ret z
+@tset:
+  ld a,e
+  ld (t_lane),a
+  ld a,d
+  ld hl,tmac
+  rst $10
+  ld (tptr),hl
+  ld a,1
+  ld (t_on),a
+  ret
 
 ; ------------------------------------------------------------
-; Dispara la voz X con at_note / at_inst / at_par
+; Dispara la voz IX con at_note / at_inst / at_par
 trig:
-  lda at_inst
-  lsr a
-  lsr a
-  lsr a
-  lsr a
-  sta at0                  ; efecto
-  cmp #FX_PRB
-  bne @np
-  jsr random
-  and #$0F
-  sta at1
-  lda at_par
-  and #$0F
-  cmp at1
-  bcs @np
-  rts                      ; no salio en el sorteo
+  ld a,(at_inst)
+  rrca
+  rrca
+  rrca
+  rrca
+  and 15
+  ld b,a                   ; B = efecto
+  cp FX_PRB
+  jr nz,@np
+  call random
+  and $0F
+  ld c,a
+  ld a,(at_par)
+  and $0F
+  cp c
+  ret c                    ; no salio en el sorteo
 @np:
-  lda at_note
-  bne @has
-  lda at0                  ; solo efecto
-  beq @x
-  sta v_fx,x
-  lda at_par
-  sta v_par,x
-  lda at0
-  cmp #FX_DTY
-  bne @x
-  lda at_par
-  and #3
-  sta v_duty,x
-@x:
-  rts
+  ld a,(at_note)
+  or a
+  jr nz,@has
+  or b                     ; solo efecto
+  ret z
+  ld (ix+FX),b
+  ld a,(at_par)
+  ld (ix+PAR),a
+  ld a,b
+  cp FX_WAV
+  ret nz
+  ld a,(at_par)
+  and 3
+  ld (ix+WAVE),a
+  ret
 @has:
-  cmp #1
-  bne @note
-  lda v_stage,x
-  beq @x
-  lda #3
-  sta v_stage,x
-  rts
+  cp 1
+  jr nz,@note
+  ld a,(ix+STAGE)
+  or a
+  ret z
+  ld (ix+STAGE),3
+  ret
 @note:
-  sec
-  sbc #2
-  sta at1
-  lda #6
-  sta led+8,x
-  inc g_trig
-  lda at0
-  cmp #FX_RND
-  bne @nr
-  lda at_par               ; nota al azar en la escala pentatonica menor
-  and #7
-  sta at_note
+  sub 2
+  ld c,a                   ; C = nota
+  ld a,(ix+TRACK)
+  ld hl,led+8
+  rst $08
+  ld (hl),6
+  ld hl,g_trig
+  inc (hl)
+  ld a,b
+  cp FX_RND
+  jr nz,@nr
+  ld a,(at_par)            ; nota al azar en la escala pentatonica menor
+  and 7
+  ld e,a
 @rl:
-  jsr random
-  and #7
-  cmp at_note
-  beq @rok
-  bcs @rl
+  call random
+  and 7
+  cp e
+  jr z,@rok
+  jr nc,@rl
 @rok:
-  tay
-  lda penta,y
-  clc
-  adc at1
-  cmp #60
-  bcc @rk
-  sbc #12
+  ld hl,penta
+  rst $08
+  add a,c
+  cp 60
+  jr c,@rk
+  sub 12
 @rk:
-  sta at1
+  ld c,a
 @nr:
-  lda at1
-  sta v_note,x
-  lda at_inst
-  and #7
-  asl a
-  asl a
-  asl a
-  sta v_inst,x
-  tay
-  lda at_par
-  sta v_par,x
-  lda at0
-  sta v_fx,x
-  cmp #FX_DTY
-  bne @d
-  lda at_par
-  and #3
-  jmp @ds
+  ld (ix+NOTE),c
+  ld a,(at_inst)
+  and 7
+  add a,a
+  add a,a
+  add a,a
+  ld (ix+INST),a
+  ld hl,s_inst+4
+  rst $08
+  ld e,a
+  ld a,(at_par)
+  ld (ix+PAR),a
+  ld (ix+FX),b
+  ld a,b
+  cp FX_WAV
+  jr nz,@d
+  ld a,(at_par)
+  and 3
+  ld e,a
 @d:
-  lda s_inst+4,y
-@ds:
-  sta v_duty,x
-  lda at0
-  cmp #FX_SLD
-  bne @hard
-  lda v_stage,x            ; slide: si ya suena, no reinicia la envolvente
-  beq @hard
-  cmp #3
-  bne @x2
+  ld (ix+WAVE),e
+  ld a,b
+  cp FX_SLD
+  jr nz,@hard
+  ld a,(ix+STAGE)          ; slide: si ya suena, no reinicia la envolvente
+  or a
+  jr z,@hard
+  cp 3
+  ret nz
 @hard:
-  ldy v_note,x
-  lda PER_LO,y
-  sta v_perl,x
-  lda PER_HI,y
-  sta v_perh,x
-  lda #1
-  sta v_stage,x
-  lda #0
-  sta v_lvl,x
-  sta v_time,x
-  sta v_rt,x
-  sta v_sw,x
-  sta v_vph,x
-  lda #2                   ; el arpegio empieza en la nota base
-  sta v_arp,x
-@x2:
-  rts
+  ld a,c
+  call period
+  ld (ix+PERL),l
+  ld (ix+PERH),h
+  xor a
+  ld (ix+LVL),a
+  ld (ix+TIME),a
+  ld (ix+RT),a
+  ld (ix+SW),a
+  ld (ix+VPH),a
+  ld (ix+STAGE),1
+  ld (ix+ARP),2            ; el arpegio empieza en la nota base
+  ret
+
+; HL = periodo de la nota A
+period:
+  ld hl,(pertab)
+  rst $10
+  ret
 
 random:
-  lda rng
-  asl a
-  bcc @r
-  eor #$1D
+  push hl
+  ld a,(rng)
+  add a,a
+  jr nc,@r
+  xor $1D
 @r:
-  eor frame
-  bne @nz
-  lda #$A7
+  ld hl,frame
+  xor (hl)
+  jr nz,@nz
+  ld a,$A7
 @nz:
-  sta rng
-  lsr a
-  lsr a
-  rts
+  ld (rng),a
+  srl a
+  srl a
+  pop hl
+  ret
 
 ; ------------------------------------------------------------
-; Actualiza la voz X
+; Actualiza la voz IX
 voice:
-  lda v_stage,x
-  bne @on
-  sta v_vol,x
-  rts
+  ld a,(ix+STAGE)
+  or a
+  jr nz,@on
+  ld (ix+VOL),a
+  ret
 @on:
-  ldy v_inst,x
-  lda v_gate,x
-  beq @ng
-  dec v_gate,x
-  bne @ng
-  lda #3
-  sta v_stage,x
+  ld e,(ix+INST)
+  ld d,0
+  ld iy,s_inst
+  add iy,de                ; IY = instrumento
+  ld a,(ix+GATE)
+  or a
+  jr z,@ng
+  dec (ix+GATE)
+  jr nz,@ng
+  ld (ix+STAGE),3
 @ng:
   ; --- efectos de tiempo
-  lda v_fx,x
-  cmp #FX_CUT
-  bne @nocut
-  lda v_time,x
-  cmp v_par,x
-  bcc @nocut
-  lda #3
-  sta v_stage,x
+  ld a,(ix+FX)
+  cp FX_CUT
+  jr nz,@nocut
+  ld a,(ix+TIME)
+  cp (ix+PAR)
+  jr c,@nort
+  ld (ix+STAGE),3
+  jr @nort
 @nocut:
-  lda v_fx,x
-  cmp #FX_RTG
-  bne @nort
-  lda v_par,x
-  beq @nort
-  inc v_rt,x
-  cmp v_rt,x
-  bne @nort
-  lda #0
-  sta v_rt,x
-  lda #$FF
-  sta v_lvl,x
-  lda #2
-  sta v_stage,x
+  cp FX_RTG
+  jr nz,@nort
+  ld a,(ix+PAR)
+  or a
+  jr z,@nort
+  inc (ix+RT)
+  cp (ix+RT)
+  jr nz,@nort
+  ld (ix+RT),0
+  ld (ix+LVL),$FF
+  ld (ix+STAGE),2
 @nort:
-  inc v_time,x
-  bne @tok
-  dec v_time,x
+  inc (ix+TIME)
+  jr nz,@tok
+  dec (ix+TIME)
 @tok:
-  ; --- envolvente
-  lda v_stage,x
-  cmp #2
-  beq @dec
-  bcs @rel
-  lda s_inst+0,y
-  tay
-  lda v_lvl,x
-  clc
-  adc atk_rate,y
-  bcs @full
-  cmp #$FF
-  bne @lv
+  ; --- envolvente: C = nivel nuevo
+  ld a,(ix+STAGE)
+  dec a
+  jr nz,@nat
+  ld a,(iy+0)
+  ld hl,atk_rate
+  rst $08
+  add a,(ix+LVL)
+  jr c,@full
+  cp $FF
+  jr nz,@env
 @full:
-  lda #2
-  sta v_stage,x
-  lda #$FF
-@lv:
-  sta v_lvl,x
-  jmp @env
-@dec:
-  lda s_inst+2,y
-  sta at0
-  asl a
-  asl a
-  asl a
-  asl a
-  ora at0
-  sta at0                  ; nivel de sustain
-  lda s_inst+1,y
-  tay
-  lda v_lvl,x
-  sec
-  sbc dec_rate,y
-  bcc @sus
-  cmp at0
-  bcs @lv2
+  ld (ix+STAGE),2
+  ld a,$FF
+  jr @env
+@nat:
+  dec a
+  jr nz,@rel
+  ld a,(iy+2)              ; nivel de sustain x 17
+  ld b,a
+  add a,a
+  add a,a
+  add a,a
+  add a,a
+  or b
+  ld b,a
+  ld a,(iy+1)
+  ld hl,dec_rate
+  rst $08
+  ld c,a
+  ld a,(ix+LVL)
+  sub c
+  jr c,@sus
+  cp b
+  jr nc,@env
 @sus:
-  lda at0
-@lv2:
-  sta v_lvl,x
-  jmp @env
+  ld a,b
+  jr @env
 @rel:
-  lda v_lvl,x
-  sec
-  sbc #$30
-  bcs @lv3
-  lda #0
-  sta v_stage,x
-@lv3:
-  sta v_lvl,x
+  ld a,(ix+LVL)
+  sub $30
+  jr nc,@env
+  xor a
+  ld (ix+STAGE),a
 @env:
-  ; volumen final = nivel * VOL
-  lda v_lvl,x
-  lsr a
-  lsr a
-  lsr a
-  lsr a
-  sta at0
-  ldy v_inst,x
-  lda s_inst+3,y
-  asl a
-  asl a
-  asl a
-  asl a
-  ora at0
-  tay
-  lda multab,y
-  sta at0
-  lda s_mix+8,x            ; por el volumen del mixer
-  eor #15
-  asl a
-  asl a
-  asl a
-  asl a
-  ora at0
-  tay
-  lda multab,y
-  sta v_vol,x
-  ; --- barrido de duty
-  ldy v_inst,x
-  lda s_inst+5,y
-  beq @nosw
-  inc v_sw,x
-  cmp v_sw,x
-  bcs @nosw
-  lda #0
-  sta v_sw,x
-  lda v_duty,x
-  adc #1
-  and #3
-  sta v_duty,x
+  ld (ix+LVL),a
+  ; volumen final = nivel * VOLUME * volumen del mixer
+  rrca
+  rrca
+  rrca
+  rrca
+  and 15
+  ld b,(iy+3)
+  call mul
+  ld b,a
+  ld a,(ix+TRACK)
+  ld hl,s_mix+8
+  call mixvol
+  ld (ix+VOL),a
+  ; --- barrido de onda
+  ld a,(iy+5)
+  or a
+  jr z,@nosw
+  inc (ix+SW)
+  cp (ix+SW)
+  jr nc,@nosw
+  ld (ix+SW),0
+  ld a,(ix+WAVE)
+  inc a
+  and 3
+  ld (ix+WAVE),a
 @nosw:
   ; --- altura
-  lda v_note,x
-  sta at0
-  lda v_fx,x
-  cmp #FX_ARP
-  bne @noarp
-  ldy v_arp,x
-  iny
-  cpy #3
-  bcc @a1
-  ldy #0
+  ld c,(ix+NOTE)
+  ld a,(ix+FX)
+  cp FX_ARP
+  jr nz,@noarp
+  ld a,(ix+ARP)
+  inc a
+  cp 3
+  jr c,@a1
+  xor a
 @a1:
-  tya
-  sta v_arp,x
-  dey
-  bmi @a0
-  beq @ahi
-  lda v_par,x
-  and #$0F
-  jmp @aadd
-@ahi:
-  lda v_par,x
-  lsr a
-  lsr a
-  lsr a
-  lsr a
-@aadd:
-  clc
-  adc at0
-  sta at0
-@a0:
+  ld (ix+ARP),a
+  ld b,a
+  or a
+  jr z,@noarp
+  ld a,(ix+PAR)
+  dec b
+  jr nz,@alo
+  rrca
+  rrca
+  rrca
+  rrca
+@alo:
+  and 15
+  add a,c
+  ld c,a
 @noarp:
-  ldy at0
-  lda PER_LO,y
-  sta tg_lo
-  lda PER_HI,y
-  sta tg_hi
-  lda v_fx,x
-  cmp #FX_SLD
-  bne @setp
-  jsr slide
-  jmp @vib
-@setp:
-  lda tg_lo
-  sta v_perl,x
-  lda tg_hi
-  sta v_perh,x
-@vib:
-  ldy v_inst,x
-  lda s_inst+6,y
-  sta at0                  ; profundidad
-  lda #3
-  sta at1                  ; velocidad
-  lda v_fx,x
-  cmp #FX_VIB
-  bne @iv
-  lda v_par,x
-  and #$0F
-  sta at0
-  lda v_par,x
-  lsr a
-  lsr a
-  lsr a
-  lsr a
-  sta at1
-  jmp @vgo
+  ld a,c
+  call period
+  ld a,(ix+FX)
+  cp FX_SLD
+  call z,slide
+  ld (ix+PERL),l
+  ld (ix+PERH),h
+  ex de,hl                 ; DE = periodo
+  ; --- vibrato: B = profundidad, C = velocidad
+  ld b,(iy+6)
+  ld c,3
+  ld a,(ix+FX)
+  cp FX_VIB
+  jr nz,@iv
+  ld a,(ix+PAR)
+  and 15
+  ld b,a
+  ld a,(ix+PAR)
+  rrca
+  rrca
+  rrca
+  rrca
+  and 15
+  ld c,a
+  jr @vgo
 @iv:
-  lda v_time,x             ; el vibrato del instrumento entra con retardo
-  cmp #12
-  bcs @vgo
-  lda #0
-  sta at0
+  ld a,(ix+TIME)           ; el vibrato del instrumento entra con retardo
+  cp 12
+  jr nc,@vgo
+  ld b,0
 @vgo:
-  lda at1
-  asl a
-  asl a
-  asl a
-  adc v_vph,x
-  sta v_vph,x
-  lsr a
-  lsr a
-  lsr a
-  lsr a
-  sta at1
-  lda at0
-  asl a
-  asl a
-  asl a
-  asl a
-  ora at1
-  tay
-  lda vibtab,y
-  ldy #0
-  cmp #$80
-  bcc @pos
-  dey
-@pos:
-  sty at1
-  clc
-  adc v_perl,x
-  sta v_outl,x
-  lda at1
-  adc v_perh,x
-  sta v_outh,x
-  ldy v_inst,x             ; desafinado
-  lda v_outl,x
-  sec
-  sbc s_inst+7,y
-  sta v_outl,x
-  bcs @nb
-  dec v_outh,x
-@nb:
-  rts
+  ld a,c
+  add a,a
+  add a,a
+  add a,a
+  add a,(ix+VPH)
+  ld (ix+VPH),a
+  and $F0
+  or b
+  rrca
+  rrca
+  rrca
+  rrca                     ; profundidad * 16 + fase
+  ld l,a
+  ld h,hi(vibtab)
+  ld a,(hl)
+  ld l,a
+  rla
+  sbc a,a
+  ld h,a
+  add hl,de
+  ld e,(iy+7)              ; desafinado
+  ld d,0
+  or a
+  sbc hl,de
+  ld (ix+OUTL),l
+  ld (ix+OUTH),h
+  ret
 
-; acerca el periodo de la voz X al objetivo tg, a v_par por cuadro
+; A * B / 15, los dos de 0 a 15
+mul:
+  add a,a
+  add a,a
+  add a,a
+  add a,a
+  or b
+  ld l,a
+  ld h,hi(multab)
+  ld a,(hl)
+  ret
+; volumen B por la pista A del mixer (HL = s_mix)
+mixvol:
+  rst $08
+  xor 15
+  jr mul
+
+; acerca el periodo de la voz IX al objetivo HL, a PAR por cuadro. Devuelve HL
 slide:
-  lda v_perl,x
-  cmp tg_lo
-  lda v_perh,x
-  sbc tg_hi
-  bcc @up
-  lda v_perl,x             ; periodo mayor que el objetivo: bajar
-  sec
-  sbc v_par,x
-  sta v_perl,x
-  lda v_perh,x
-  sbc #0
-  sta v_perh,x
-  bcc @snap
-  lda v_perl,x
-  cmp tg_lo
-  lda v_perh,x
-  sbc tg_hi
-  bcc @snap
-  rts
+  ex de,hl                 ; DE = objetivo
+  ld l,(ix+PERL)
+  ld h,(ix+PERH)
+  ld c,(ix+PAR)
+  ld b,0
+  or a
+  sbc hl,de                ; HL = diferencia
+  jr c,@up
+  sbc hl,bc
+  jr c,@snap
+  add hl,de
+  ret
 @up:
-  lda v_perl,x
-  clc
-  adc v_par,x
-  sta v_perl,x
-  lda v_perh,x
-  adc #0
-  sta v_perh,x
-  lda v_perl,x
-  cmp tg_lo
-  lda v_perh,x
-  sbc tg_hi
-  bcs @snap
-  rts
+  add hl,bc
+  jr c,@snap
+  add hl,de
+  ret
 @snap:
-  lda tg_lo
-  sta v_perl,x
-  lda tg_hi
-  sta v_perh,x
-  rts
+  ex de,hl
+  ret
 
 ; ------------------------------------------------------------
-; Macros de bateria (noise). El triangle se resuelve en voices_out
+; Macros de bateria (ruido). El tono se resuelve en voices_out
 drums_out:
-  lda n_on
-  beq @x
-  ldy n_pos
-  lda (nptr),y
-  cmp #$FF
-  beq @end
-  sec
-  sbc n_att
-  beq @one
-  bcs @v
+  ld a,(n_on)
+  or a
+  ret z
+  ld hl,(nptr)
+  ld a,(hl)
+  cp $FF
+  jr z,@end
+  inc hl
+  ld c,(hl)                ; control
+  inc hl
+  ld (nptr),hl
+  ld hl,n_att
+  sub (hl)
+  jr z,@one
+  jr nc,@v
 @one:
-  lda #1
+  ld a,1
 @v:
-  sta at0                  ; volumen del mixer
-  sty n_pos
-  ldx n_lane
-  lda s_mix,x
-  eor #15
-  asl a
-  asl a
-  asl a
-  asl a
-  ora at0
-  tay
-  lda multab,y
-  sta n_vol
-  ora #$30
-  sta $400C
-  ldy n_pos
-  iny
-  lda (nptr),y
-  sta $400E
-  iny
-  sty n_pos
-  lda #$F8
-  sta $400F
-@x:
-  rts
+  ld b,a
+  ld a,(n_lane)
+  ld hl,s_mix
+  call mixvol
+  ld (n_vol),a
+  ld b,$F0
+  call psg_vol
+  ld a,c
+  jr psg_noise
 @end:
-  lda #0
-  sta n_on
-  lda #$30
-  sta $400C
-  rts
+  xor a
+  ld (n_on),a
+  ret
+
+; volumen A (0-15 lineal) en el registro B
+psg_vol:
+  ld hl,attab
+  rst $08
+  or b
+  out (PSG),a
+  ret
+; control de ruido A. Escribirlo reinicia el registro: solo si cambia
+psg_noise:
+  ld hl,lastnz
+  cp (hl)
+  ret z
+  ld (hl),a
+  out (PSG),a
+  ret
+; periodo HL en el registro C, plegado por octavas hasta que entre
+psg_fold:
+  ld a,h
+  cp 4
+  jr c,psg_tone
+  srl h
+  rr l
+  jr psg_fold
+psg_tone:
+  ld a,l
+  and 15
+  or c
+  out (PSG),a
+  add hl,hl
+  add hl,hl
+  add hl,hl
+  add hl,hl
+  ld a,h
+  out (PSG),a
+  ret
 
 voices_out:
-  ; --- triangle: la bateria le gana al bajo
-  lda t_on
-  beq @bass
-  ldy t_pos
-  iny
-  lda (tptr),y
-  cmp #$FF
-  beq @tend
-  sta at0
-  dey
-  lda (tptr),y
-  iny
-  iny
-  sty t_pos
-  sta $400A
-  lda #$FF
-  sta $4008
-  lda at0
-  jmp @thi
+  ; --- tono 3: la bateria le gana al bajo
+  ld a,(t_on)
+  or a
+  jr z,@bass
+  ld hl,(tptr)
+  ld a,(hl)
+  cp $FF
+  jr z,@tend
+  ld b,a
+  inc hl
+  ld e,(hl)
+  inc hl
+  ld d,(hl)
+  inc hl
+  ld (tptr),hl
+  ld a,(t_lane)
+  ld hl,s_mix
+  call mixvol
+  ld (t_vol),a
+  ld b,a
+  ex de,hl
+  ld a,h
+  cp 4
+  jr c,@high
+  ld a,(n_on)
+  or a
+  jr z,@deep
+  ld hl,1023               ; sin el canal de ruido, el golpe se queda en el limite
+  jr @high
 @tend:
-  lda #0
-  sta t_on
+  xor a
+  ld (t_on),a
 @bass:
-  lda v_vol
-  bne @bon
-  lda #$80
-  sta $4008
-  bne @pulses
-@bon:
-  lda #$FF
-  sta $4008
-  lda v_outl
-  sta $400A
-  lda v_outh
-@thi:
-  cmp lasthi
-  beq @pulses
-  sta lasthi
-  sta $400B
+  ld a,(V0+VOL)
+  ld b,a
+  or a
+  jr z,@high0
+  ld hl,(V0+OUTL)          ; el bajo suena una octava por debajo de los synths
+  add hl,hl
+  ld a,h
+  cp 4
+  jr c,@high
+  ld a,(V0+WAVE)
+  or a
+  jr nz,@high
+  ld a,(n_on)
+  or a
+  jr nz,@high
+@deep:                     ; ruido periodico: tono 3 mudo, frecuencia / 16
+  ld de,8
+  add hl,de
+  srl h
+  rr l
+  srl h
+  rr l
+  srl h
+  rr l
+  srl h
+  rr l
+  ld c,PSG_T3
+  call psg_tone
+  ld a,$DF
+  out (PSG),a
+  ld a,b
+  ld b,$F0
+  call psg_vol
+  ld a,$E3
+  call psg_noise
+  jr @pulses
+@high0:
+  ld hl,1
+@high:
+  ld c,PSG_T3
+  call psg_fold
+  ld a,b
+  ld b,$D0
+  call psg_vol
+  ld a,(n_on)
+  or a
+  jr nz,@pulses
+  ld a,$FF
+  out (PSG),a
 @pulses:
-  ; --- pulse 1
-  lda v_duty+1
-  lsr a
-  ror a
-  ror a
-  ora #$30
-  ora v_vol+1
-  sta $4000
-  lda v_outl+1
-  sta $4002
-  lda v_outh+1
-  cmp lasthi+1
-  beq @p2
-  sta lasthi+1
-  sta $4003
-@p2:
-  lda v_duty+2
-  lsr a
-  ror a
-  ror a
-  ora #$30
-  ora v_vol+2
-  sta $4004
-  lda v_outl+2
-  sta $4006
-  lda v_outh+2
-  cmp lasthi+2
-  beq @x
-  sta lasthi+2
-  sta $4007
-@x:
-  rts
+  ld ix,V1
+  ld c,$80
+  call @syn
+  ld ix,V2
+  ld c,$A0
+@syn:
+  ld l,(ix+OUTL)
+  ld h,(ix+OUTH)
+  ld b,(ix+VOL)
+  ld a,(ix+WAVE)
+  or a
+  jr z,@w
+  dec a
+  jr z,@pluck
+  dec a
+  jr z,@buzz
+  ld a,(frame)             ; 3 octave: alterna con la octava de arriba
+  rra
+  jr nc,@w
+  jr @oct
+@pluck:                    ; 1: ataque una octava arriba
+  ld a,(ix+TIME)
+  cp 3
+  jr nc,@w
+@oct:
+  srl h
+  rr l
+  jr @w
+@buzz:                     ; 2: el volumen tiembla en cada cuadro
+  ld a,(frame)
+  rra
+  jr nc,@w
+  srl b
+@w:
+  push bc
+  call psg_fold
+  pop bc
+  ld a,b
+  push af
+  ld a,c
+  or $10
+  ld b,a
+  pop af
+  jr psg_vol

@@ -1,39 +1,55 @@
 """Graficos y tablas de Bottle Racer: pista en perspectiva, horizonte, auto, botellas y arboles.
 
-La pista se dibuja recta en las dos tablas de nombres (cordon rojo con linea central / cordon blanco sin linea).
+La pista se dibuja recta en dos tablas de nombres (cordon rojo con linea central / cordon blanco sin linea).
 El ROM elige tabla y desplazamiento cada 2 lineas: asi salen las curvas y el movimiento.
 """
 import numpy as np
 
-from mkchr import F, art, enc, glyph
+from mkchr import F, art, enc, glyph, rgb
 
 N = 52                      # tramos de 2 lineas
-HORIZON = 128               # primera linea de la pista
+HORIZON = 88                # primera linea de la pista (fila 11 de 24)
+SKYCUT = 40                 # lineas de cielo de la version NES que no entran aca
 A = 65000                   # profundidad = A / (y + 8)
 width = lambda y: 6 + 0.72 * y
 
 
+# fondo: 0 pasto 1 cielo 2 montana 3 nieve 4 asfalto 5 blanco 6 rojo 7 pasto claro 8 asfalto claro 9 cielo bajo 10 sombra
+def _stage(grass, grass2, sky, low, hill, dark, snow, road=(1, 1, 1), road2=(1, 1, 1), red=(3, 0, 0)):
+    c = [grass, sky, hill, snow, road, (3, 3, 3), red, grass2, road2, low, dark]
+    return [rgb(*x) for x in c] + [0] * 5
+
+
+STAGES = [_stage((0, 2, 0), (1, 2, 0), (1, 2, 3), (2, 3, 3), (0, 1, 2), (0, 1, 1), (3, 3, 3)),       # dia
+          _stage((2, 1, 0), (3, 2, 1), (3, 2, 1), (3, 3, 2), (2, 0, 1), (1, 0, 0), (3, 2, 2)),       # atardecer
+          _stage((0, 1, 1), (0, 1, 0), (0, 0, 1), (0, 0, 2), (0, 0, 0), (0, 0, 0), (2, 2, 3))]       # noche
+# sprites: las 4 paletas de la NES en fila (rojo, amarillo, verde, vino)
+SPR = [0, rgb(0, 0, 0), rgb(3, 0, 0), rgb(3, 3, 3), rgb(1, 1, 0), rgb(3, 3, 0), rgb(3, 3, 3),
+       rgb(0, 1, 0), rgb(1, 3, 0), rgb(3, 3, 3), rgb(1, 0, 0), rgb(3, 1, 1), rgb(3, 3, 3), 0, 0, 0]
+
+
 def road(kind):
-    """112 x 256 pixeles. 0 pasto, 1 asfalto, 2 blanco, 3 rojo."""
-    im = np.zeros((112, 256), int)
+    """104 x 256 pixeles."""
+    im = np.zeros((104, 256), int)
     x = np.arange(256) + 0.5 - 128
-    for y in range(112):
+    for y in range(104):
         w, d = width(y), np.abs(x)
-        im[y][d < w] = 1
-        # cerca del horizonte las franjas serian mas finas que un tramo: ahi las lineas son continuas
         far = y < 26
-        im[y][(d >= w) & (d < w + max(1.5 if y >= 10 else 1, w * 0.10))] = 3 if kind == 0 and not far else 2
+        im[y] = 7 if kind and not far else 0
+        im[y][d < w] = 4
+        # cerca del horizonte las franjas serian mas finas que un tramo: ahi las lineas son continuas
+        im[y][(d >= w) & (d < w + max(1.5 if y >= 10 else 1, w * 0.10))] = 6 if kind == 0 and not far else 5
         if y < 12:
-            im[y][128] = 2
+            im[y][127:129] = 5
         elif far or kind == 0:
-            im[y][d < max(0.6, w * 0.03)] = 2
+            im[y][d < max(0.6, w * 0.03)] = 5
     return im
 
 
 def sky():
-    """128 x 256, se repite en horizontal. 1 cielo, 2 montanas, 3 nieve y nubes."""
+    """88 x 256, se repite en horizontal."""
     im = np.ones((128, 256), int)
-    for cx, cy, s in ((40, 52, 1), (168, 44, 1)):
+    for cx, cy, s in ((40, 78, 1), (168, 72, 1)):
         for dx, r in ((-10, 4), (0, 7), (10, 5)):
             yy, xx = np.mgrid[0:128, 0:256]
             im[((xx - cx - dx) ** 2 / 2 + (yy - cy) ** 2 < r * r) & (yy <= cy + 2)] = 3
@@ -48,6 +64,15 @@ def sky():
                     if h - abs(x - px - off) * 0.75 > h - 7:
                         im[top:128 - 4 - h + 9 + (x % 4 > 1), x] = 3
     im[124:] = 2
+    im = im[SKYCUT:]
+    for y in range(52, 88):                                   # degradado del cielo y ladera en sombra
+        im[y][(im[y] == 1) & ((y >= 60) | (np.arange(256) + y & 1 == 0) & (y >= 56))] = 9
+    for px, h in peaks:
+        x = np.arange(256)
+        d = (x - px + 128) % 256 - 128
+        for y in range(88):
+            t = h - np.abs(d) * 0.75
+            im[y][(im[y] == 2) & (d > 1 + (y % 3)) & (d < h) & (128 - 4 - t < y + SKYCUT)] = 10
     return im
 
 
@@ -201,63 +226,56 @@ def cut(px):
 
 
 def build():
-    """Devuelve (chr de fondo, chr de sprites, tablas para el ensamblador)."""
-    tiles, index = [], {}
-
-    def tid(t):
-        k = str(t)
-        if k not in index:
-            index[k] = len(tiles)
-            tiles.append(t)
-        return index[k]
-
-    tid(np.zeros((8, 8), int).tolist())
-    top = [tid(t) for t in cut(sky())]
-    maps = [[tid(t) for t in cut(road(k))] for k in (0, 1)]
-    print(f"Bottle Racer: {len(tiles)} de 256 tiles de fondo")
-    assert len(tiles) <= 256
-    bg = b"".join(enc(t) for t in tiles).ljust(4096, b"\0")
-
+    """Devuelve (tiles de sprites + fondo, tablas, punteros, constantes, tablas chicas)."""
     blank = [[0] * 8] * 8
-    sp = [blank]
+    sp, base = [blank], {}
+    dye = lambda px, p: np.where(np.array(px) > 0, np.array(px) + 3 * p, 0)       # aplica la paleta p (0-3)
     for ch in "0123456789":                                   # 1-10: digitos blancos con sombra
         g = glyph(F[ord(ch) - 32], 3)
-        s = [[g[y][x] or (1 if y and x and g[y - 1][x - 1] else 0) for x in range(8)] for y in range(8)]
-        sp.append(s)
+        sp.append([[g[y][x] or (1 if y and x and g[y - 1][x - 1] else 0) for x in range(8)] for y in range(8)])
     m = " .ox"
-    sp.append(art(["  xxxx", " x....x", "x..x...x", "x..x...x", "x..xxx.x", "x......x", " x....x", "  xxxx"], m))   # 11 reloj
-    sp.append(art([" xx..xx", " xx..xx", " ..xx..", " ..xx..", " xx..xx", " x", " x", " x"], m))                      # 12 bandera
-    sp.append([[0] * 8] * 7 + [[3, 3, 3, 3, 0, 0, 0, 0]])                                                          # 13 sprite 0
-    base = {}
-    car = np.array([[m.index(c) for c in r.ljust(16)] for r in CAR.replace("*", "x").split("\n")])
-    # en el auto: x negro->1, o rojo->2, . blanco/gris->3
+    sp.append(art(["  xxxx", " x....x", "x..x...x", "x..x...x", "x..xxx.x", "x......x", " x....x", "  xxxx"]))   # 11 reloj
+    sp.append(art([" xx..xx", " xx..xx", " ..xx..", " ..xx..", " xx..xx", " x", " x", " x"]))                      # 12 bandera
+    car = np.array([[m.index(c) for c in r.ljust(16)] for r in CAR.split("\n")])
+    car = np.select([car == 3, car == 2, car == 1], [1, 2, 3], 0)                 # x negro, o rojo, . blanco
+    car = np.pad(car, ((0, 24 - len(car)), (0, 0)))
     base["car"] = len(sp)
-    sp += cut(np.select([car == 3, car == 2, car == 1], [1, 2, 3], 0))
+    sp += cut(np.hstack([car, car[:, ::-1]]))                 # el VDP no espeja sprites: van las dos mitades
     sizes = [(8, 8), (8, 16), (16, 24), (16, 32)]
-    for n, f in (("bot", bottle), ("tree", tree)):
-        base[n] = []
-        for w, h in sizes:
-            base[n].append(len(sp))
-            sp += cut(f(w, h))
     small_ = [(8, 8), (16, 8), (16, 16), (24, 16)]
-    base["car2"] = []
-    for w, h in small_:
-        base["car2"].append(len(sp))
-        sp += cut(rival(w, h))
     spk = [(8, 8), (8, 16), (16, 16), (24, 24)]
-    for n, loud in (("spk", False), ("loud", True)):
-        base[n] = []
-        for w, h in spk:
-            base[n].append(len(sp))
-            sp += cut(speaker(w, h, loud))
-    assert len(sp) <= 256
-    spr = b"".join(enc(t) for t in sp).ljust(4096, b"\0")
+    loud = lambda w, h: speaker(w, h, True)
+    # clase: dibujo, tamanos, paleta
+    kinds = [(bottle, sizes, 2), (bottle, sizes, 3), (bottle, sizes, 1), (tree, sizes, 2),
+             (rival, small_, 1), (speaker, spk, 0), (loud, spk, 0), (rival, small_, 2)]
+    objb = []
+    for f, sz, pal in kinds:
+        for w, h in sz:
+            objb.append(len(sp))
+            sp += cut(dye(f(w, h), pal))
+    assert len(sp) <= 256, len(sp)
+
+    tiles, index = [enc(t) for t in sp], {}
+
+    def tid(t):
+        """Entrada de la tabla de nombres, aprovechando el espejado del VDP."""
+        a = np.array(t)
+        for flags, v in ((0, a), (0x200, a[:, ::-1]), (0x400, a[::-1]), (0x600, a[::-1, ::-1])):
+            if v.tobytes() in index:
+                return index[v.tobytes()] | flags
+        index[a.tobytes()] = len(tiles)
+        tiles.append(enc(t))
+        return len(tiles) - 1
+
+    top = [tid(t) for t in cut(sky())]
+    maps = [[tid(t) for t in cut(road(k))] for k in (0, 1)]
+    print(f"Bottle Racer: {len(sp)} tiles de sprites, {len(tiles) - len(sp)} de fondo, {len(tiles)} de 406")
+    assert len(tiles) <= 406                                  # hasta $32BF: ahi empieza la segunda tabla de nombres
 
     line = [2 * i + 1 for i in range(N)]
     lanes = [-0.66, -0.33, 0, 0.33, 0.66, -1.45, 1.45]
     y_of = lambda rel: (lambda y: 255 if y >= 104 else max(0, round(y)))(A / rel - 8)
     t = dict(
-        r_sky=top, r_roada=maps[0], r_roadb=maps[1],
         r_curve=[round(c / 15 * 88 * (1 - i / (N - 1)) ** 2) for c in range(16) for i in range(N)],
         r_ztab=[int(A / (y + 8)) & 255 for y in line],
         r_off=[round(k * width(y)) for k in lanes for y in line],
@@ -265,14 +283,13 @@ def build():
         r_far=[y_of(32 * k + 16) for k in range(64, 256)],
     )
     words = dict(
+        r_sky=top, r_roada=maps[0], r_roadb=maps[1],
         r_cur=[f"r_curve+{c * N}" for c in range(16)],
         r_lan=[f"r_off+{k * N}" for k in range(len(lanes))],
     )
-    const = dict(R_N=N, R_CAR=base["car"])
-    # por clase (botella, arbol, auto, parlante, parlante con golpe) y tamano
-    classes = [sizes, sizes, small_, spk, spk]
-    small = dict(r_objb=sum((base[n] for n in ("bot", "tree", "car2", "spk", "loud")), []),
-                 r_szw=[w // 8 for c in classes for w, h in c], r_szr=[h // 8 for c in classes for w, h in c],
-                 r_szc=[w // 2 for c in classes for w, h in c],
-                 r_szh=[h + (2 if i == 4 else 0) for i, c in enumerate(classes) for w, h in c])
-    return bg, spr, t, words, const, small
+    const = dict(R_N=N, R_CAR=base["car"], R_TILES=len(tiles))
+    all_ = [(w, h, 2 if f is loud else 0) for f, sz, _ in kinds for w, h in sz]
+    small = dict(r_objb=objb, r_szw=[w // 8 for w, h, _ in all_], r_szr=[h // 8 for w, h, _ in all_],
+                 r_szc=[w // 2 for w, h, _ in all_], r_szh=[h + e for w, h, e in all_],
+                 r_spal=SPR, r_bgpal=sum(STAGES, []))
+    return b"".join(tiles), t, words, const, small

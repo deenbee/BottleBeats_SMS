@@ -1,18 +1,25 @@
-"""Genera los graficos (CHR, 8 KB): fuente en 3 colores, celdas de la grilla y sprites.
+"""Graficos de la interfaz para el VDP de Master System (modo 4, 16 colores por tile).
 
-Colores de fondo: 0 negro, 1 gris, 2 rojo, 3 blanco.
+Fondo: fuente en 3 colores, celdas de la grilla y vumetros. Sprites: cursores, botellas y canon.
 """
-# Fuente 5x7 por columnas (bit 0 = arriba), ASCII 32..95
-F = """0000000000 00005F0000 0007000700 147F147F14 242A7F2A12 2313086462 3649552250 0005030000 001C224100 0041221C00
+_NES = """0000000000 00005F0000 0007000700 147F147F14 242A7F2A12 2313086462 3649552250 0005030000 001C224100 0041221C00
 14083E0814 08083E0808 0050300000 0808080808 0060600000 2010080402 3E5149453E 00427F4000 4261514946 2141454B31
 1814127F10 2745454539 3C4A494930 0171090503 3649494936 064949291E 0036360000 0056360000 0814224100 1414141414
 0041221408 0201510906 324979413E 7E1111117E 7F49494936 3E41414122 7F4141221C 7F49494941 7F09090901 3E41495A3A
 7F0808087F 00417F4100 2040413F01 7F08142241 7F40404040 7F020C027F 7F0408107F 3E4141413E 7F09090906 3E4151215E
 7F09192946 4649494931 01017F0101 3F4040403F 1F2040201F 3F4038403F 6314081463 0708700807 6151494543 007F414100
-0204081020 0041417F00 0402010204 4040404040""".split()
+0204081020 0041417F00 0402010204 4040404040"""
+F = _NES.split()                                # fuente 5x7 por columnas, ASCII 32..95 (la de la version NES)
 
-# Tiles especiales de fondo (desde 192)
-T_OFF, T_OFFB, T_ON, T_ACC, T_DIM, T_NOTE, T_LINE = 192, 194, 196, 198, 200, 202, 204
+rgb = lambda r, g, b: r | g << 2 | b << 4       # 2 bits por componente
+
+# color de fondo: 0 negro 1 gris 2 rojo 3 blanco 4 verde 5 amarillo 6 gris oscuro 7 naranja 8 celeste 9 violeta
+#                 10-12 brillo de naranja, celeste y violeta, 13 rojo oscuro, 14 celda
+BGPAL = [rgb(0, 0, 0), rgb(2, 2, 2), rgb(3, 1, 1), rgb(3, 3, 3), rgb(0, 3, 0), rgb(3, 3, 0), rgb(1, 1, 1), rgb(3, 1, 0),
+         rgb(0, 2, 3), rgb(2, 1, 3), rgb(3, 3, 1), rgb(2, 3, 3), rgb(3, 2, 3), rgb(2, 0, 0), rgb(1, 1, 2), 0]
+# sprites: 0 transparente y las cuatro paletas de 3 colores de la NES en fila
+SPPAL = [0, rgb(1, 2, 3), rgb(3, 3, 3), rgb(0, 3, 1), rgb(3, 1, 3), rgb(3, 3, 3), rgb(3, 3, 0),
+         rgb(1, 3, 0), rgb(0, 2, 0), rgb(3, 3, 3), rgb(2, 1, 0), rgb(3, 3, 3), rgb(3, 0, 0), 0, 0, 0]
 
 
 def glyph(h, color):
@@ -23,8 +30,7 @@ def glyph(h, color):
             if c >> y & 1:
                 px[y][x + 1] = color
                 px[y][x + 2] = color          # negrita, como la fuente de la app
-    # la negrita no debe tapar los huecos de letras cerradas de 1 pixel
-    for y in range(7):
+    for y in range(7):                        # la negrita no debe tapar los huecos de 1 pixel
         for x in range(1, 4):
             a, b, c = (cols[x - 1] >> y & 1), (cols[x] >> y & 1), (cols[x + 1] >> y & 1)
             if a and not b and c:
@@ -32,80 +38,98 @@ def glyph(h, color):
     return px
 
 
-def art(rows, m=" .ox"):
+def art(rows, pal=0, m=" .ox"):
+    """Dibujo de 3 colores con la paleta pal (0-3) ya aplicada."""
     rows = [r.ljust(8) for r in rows] + [" " * 8] * (8 - len(rows))
-    return [[m.index(c) for c in r] for r in rows]
+    return [[(pal * 3 + m.index(c)) if c != " " else 0 for c in r] for r in rows]
 
 
-def cell(kind):
-    """Celda de 8x16 (dos tiles): alto y bajo."""
-    p = [[0] * 8 for _ in range(16)]
-    for y in range(1, 15):
+def cell(kind, h, color=2, light=3):
+    p = [[0] * 8 for _ in range(h)]
+    top, bot = (1, 14) if h == 16 else (0, 6)
+    for y in range(top, bot + 1):
         for x in range(7):
-            edge = y in (1, 14) or x in (0, 6)
             if kind == "off":
-                v = 1
+                v = 14
             elif kind == "offb":
-                v = 1 if edge or (x + y) % 2 else 0
+                v = 6
             elif kind == "on":
-                v = 2
+                v = color
             elif kind == "acc":
-                v = 3 if 5 <= y <= 10 and 2 <= x <= 4 else 2
+                v = light if 5 <= y <= 10 and 2 <= x <= 4 else color
             elif kind == "note":
-                v = 3 if y in (1, 2, 3) else 2
+                v = light if y <= top + 1 else color
             else:
-                v = 1 if (6 <= y <= 8 and 2 <= x <= 4) else 0
+                v = 6 if abs(y - (top + bot) / 2) <= 1 and 2 <= x <= 4 else 0
             p[y][x] = v
-    return [p[:8], p[8:]]
+    return [p[i:i + 8] for i in range(0, h, 8)]
+
+
+def vu(color, knob):
+    """Segmento del vumetro con el riel (o la perilla) del volumen debajo."""
+    p = [[color] * 6 + [0, 0] for _ in range(4)] + [[0] * 8 for _ in range(4)]
+    p[6] = [6] * 8
+    if knob:
+        for y in (5, 6, 7):
+            p[y] = [3] * 5 + ([6] * 3 if y == 6 else [0] * 3)
+    return p
 
 
 def enc(px):
-    lo = [sum((px[y][x] & 1) << (7 - x) for x in range(8)) for y in range(8)]
-    hi = [sum((px[y][x] >> 1 & 1) << (7 - x) for x in range(8)) for y in range(8)]
-    return bytes(lo + hi)
+    """Modo 4: cuatro planos por linea."""
+    return bytes(sum((px[y][x] >> b & 1) << (7 - x) for x in range(8)) for y in range(8) for b in range(4))
 
 
 def build():
-    bg = []
+    """Devuelve (tiles de fondo, tiles de sprites, constantes)."""
+    bg, con = [], {}
     for color in (3, 1, 2):                       # blanco, gris, rojo
         bg += [glyph(h, color) for h in F]
-    for k in ("off", "offb", "on", "acc", "dim", "note"):
-        bg += cell(k)
-    bg.append([[0] * 8] * 3 + [[1] * 8] + [[0] * 8] * 4)          # linea
-    bar = lambda c: [[0] * 8] + [[c] * 6 + [0, 0]] * 6 + [[0] * 8]
-    bg += [bar(1), bar(2), bar(3)]                                            # 205 vumetro: apagado, encendido, pico
-    rail = [[0] * 8] * 3 + [[1] * 8] + [[0] * 8] * 4
-    knob = [[0] * 8] + [[0, 3, 3, 3, 3, 3, 0, 0]] * 5 + [[0] * 8] * 2
-    bg += [rail, knob]                                                        # 208 fader
+
+    def add(name, tiles):
+        con[name] = len(bg)
+        bg.extend(tiles)
+    for n, k in (("T_OFF", "off"), ("T_OFFB", "offb"), ("T_ON", "on"), ("T_ACC", "acc"), ("T_DIM", "dim")):
+        add(n, cell(k, 16))
+    for n, k in (("M_OFF", "off"), ("M_OFFB", "offb"), ("M_DIM", "dim")):
+        add(n, cell(k, 8))
+    add("M_NOTE", sum((cell("note", 8, c, c + 3) for c in (7, 8, 9)), []))
+    add("T_LINE", [[[0] * 8] * 3 + [[1] * 8] + [[0] * 8] * 4])
+    add("VU_OFF", [vu(c, k) for k in (0, 1) for c in (6, 4, 5, 2, 3)])       # apagado, verde, amarillo, rojo, pico
+    assert len(bg) <= 256
+
+    box = ["xxxxxxxx"] + ["x      x"] * 6 + ["xxxxxxxx"]
+    canon = (["", "", "", "", "   xxxxx", "  xxxxxx", " xxxxxxx", " xxxxxxx"],
+             ["  oooo", "  oooo", "  xxxx", " xxxxxx", "xxxxxxxx", "xxxxxxxx", "xxxxxxxx", "xxxxxxxx"],
+             ["", "", "", "", "xxxxx", "xxxxxx", "xxxxxxx", "xxxxxxx"])
+    under = ["", "", "", "", "", "", "", "xxxxxxxx"]
+    arrow = ["xx", "xxxx", "xxxxxx", "xxxxxxx", "xxxxxx", "xxxx", "xx"]
+    spark = ["", "", "   xx", "  xoo", "   xo"]
     sp = [
         art([]),
-        art(["xxxxxxxx", "x      x", "x      x", "x      x", "x      x", "x      x", "x      x", "x      x"]),   # 1 cursor alto
-        art(["x      x", "x      x", "x      x", "x      x", "x      x", "x      x", "x      x", "xxxxxxxx"]),   # 2 cursor bajo
-        art(["", "", "", "", "", "", "", "xxxxxxxx"]),                                                        # 3 subrayado
-        art(["", "", "", "", "xxxxxxx", "xxxxxxx", "xxxxxxx"]),                                                     # 4 cabezal
-        art(["xx", "xxxx", "xxxxxx", "xxxxxxx", "xxxxxx", "xxxx", "xx"]),                                       # 5 flecha
-        art(["", "", "  xxx", " xxxxx", " xxxxx", " xxxxx", "  xxx"]),                                        # 6 led
-        art(["  xxxx", "  xxxx", "   oo", "   oo", "   oo", "  o..o", " o....o", " o.xo.o"]),                 # 7 botella alto
-        art([" ox.o.o", " ox.o.o", " oxxx.o", " oxxx.o", " ox.o.o", " o.o..o", " o....o", " oooooo"]),        # 8 botella bajo
-        art(["   oo", "   xx", "   xx", "   xx", "   xx", "   xx", "  xxxx", " xxxxxx"]),                  # 9 vino
-        art([" xoxxxx", " xoxxxx", " oooooo", " oooooo", " xoxxxx", " xoxxxx", " xxxxxx", " xxxxxx"]),
-        art(["", "", "", "   oo", "   oo", "  oooo", "   oo", "   oo"]),                                        # 11 pocion
-        art(["  o..o", " o....o", "o.oo...o", "o.o....o", "o......o", "o......o", " o....o", "  oooo"]),
-        art(["", "  oooo", "   ..", "   ..", "  ....", " ......", " .o..o.", " ..oo.."]),                     # 13 hielo
+        art(box[:7] + ["x      x"], 1), art(["x      x"] * 7 + ["xxxxxxxx"], 1),                                 # 1, 2 cursor
+        art(under, 1),                                                                                              # 3 subrayado
+        art(["", "", "", "", "xxxxxxx", "xxxxxxx", "xxxxxxx"]),                                                    # 4 cabezal
+        art(arrow, 1),                                                                                              # 5 flecha
+        art(["", "", "  xxx", " xxxxx", " xxxxx", " xxxxx", "  xxx"]),                                         # 6 led
+        art(["  xxxx", "  xxxx", "   oo", "   oo", "   oo", "  o..o", " o....o", " o.xo.o"], 2),              # 7 botella
+        art([" ox.o.o", " ox.o.o", " oxxx.o", " oxxx.o", " ox.o.o", " o.o..o", " o....o", " oooooo"], 2),
+        art(["   oo", "   xx", "   xx", "   xx", "   xx", "   xx", "  xxxx", " xxxxxx"], 3),                  # 9 vino
+        art([" xoxxxx", " xoxxxx", " oooooo", " oooooo", " xoxxxx", " xoxxxx", " xxxxxx", " xxxxxx"], 3),
+        art(["", "", "", "   oo", "   oo", "  oooo", "   oo", "   oo"], 1),                                      # 11 pocion
+        art(["  o..o", " o....o", "o.oo...o", "o.o....o", "o......o", "o......o", " o....o", "  oooo"], 1),
+        art(["", "  oooo", "   ..", "   ..", "  ....", " ......", " .o..o.", " ..oo.."]),                      # 13 hielo
         art([" ..oo..", " .o..o.", " ......", " .o..o.", " ..oo..", " ..oo..", " .o..o.", "  ...."]),
-        art(["", "", "   oo", "   ..", "  ....", " ......", "......oo", "......o"]),                            # 15 jarra
-        art(["......o", "xxxxxxoo", "xxxxxx", "......", "......", "......", "......", " ...."]),
-        art(["   oo", "   oo", "   xx", "   xx", "   xx", "  xxxx", " xoxxxx", " xoxxxx"]),                      # 17 oro
-        art([" xoxxxx", " xxxxxx", " xoooox", " xoooox", " xxxxxx", " xxxxxx", " xxxxxx", "  xxxx"]),
-        art(["     x", "    x", "   o", "   oo", "   oo", "   oo", "  oooo", " o    o"]),                        # 19 bomba
+        art(["", "", "   oo", "   ..", "  ....", " ......", "......oo", "......o"], 3),                          # 15 jarra
+        art(["......o", "xxxxxxoo", "xxxxxx", "......", "......", "......", "......", " ...."], 3),
+        art(["   oo", "   oo", "   xx", "   xx", "   xx", "  xxxx", " xoxxxx", " xoxxxx"], 1),                  # 17 oro
+        art([" xoxxxx", " xxxxxx", " xoooox", " xoooox", " xxxxxx", " xxxxxx", " xxxxxx", "  xxxx"], 1),
+        art(["     x", "    x", "   o", "   oo", "   oo", "   oo", "  oooo", " o    o"]),                       # 19 bomba
         art(["o      o", "o x  x o", "o x  x o", "o      o", "o  oo  o", "o o  o o", " o    o", "  oooo"]),
-        art(["", "", "", "", "   xxxxx", "  xxxxxx", " xxxxxxx", " xxxxxxx"]),                                  # 21 canon
-        art(["  oooo", "  oooo", "  xxxx", " xxxxxx", "xxxxxxxx", "xxxxxxxx", "xxxxxxxx", "xxxxxxxx"]),
-        art(["", "", "", "", "xxxxx", "xxxxxx", "xxxxxxx", "xxxxxxx"]),
-        art(["   oo", "   oo", "   xx", "   xx", "   xx", "   xx"]),                                             # 24 disparo
-        art(["", "", "   xx", "  xoo", "   xo"]),                                                                  # 25 chispa
+        *[art(c, 0) for c in canon],                                                                                # 21 canon
+        art(["   oo", "   oo", "   xx", "   xx", "   xx", "   xx"], 1),                                          # 24 disparo
+        *[art(spark, p) for p in range(4)],                                                                         # 25 chispas
+        *[art(c, 1) for c in canon],                                                                                # 29 canon triple
+        art(under, 0), art(arrow, 0), art(box, 1),                                                              # 32, 33, 34
     ]
-    blank = [[0] * 8] * 8
-    bg += [blank] * (256 - len(bg))
-    sp += [blank] * (256 - len(sp))
-    return b"".join(enc(t) for t in bg + sp)
+    return b"".join(map(enc, bg)), b"".join(map(enc, sp)), con

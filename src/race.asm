@@ -1,67 +1,57 @@
 ; ============================================================
 ;  Bottle Racer: carrera en perspectiva, esquivando botellas
 ;
-;  La pista esta dibujada recta en las dos tablas de nombres. Cada 2 lineas
-;  se cambia desplazamiento y tabla (curvas y movimiento), sincronizado con el
-;  sprite 0. El MMC1 no tiene interrupciones: el bucle cuenta ciclos exactos.
-;  Mientras se corre no se usa el DMC, porque robaria ciclos a ese bucle.
+;  La pista esta dibujada recta en dos tablas de nombres ($3800 y $3000). Cada 2 lineas
+;  se cambia desplazamiento y tabla (curvas y movimiento) con la interrupcion de linea del VDP.
+;  Hay dos juegos de tablas RBUF: uno se muestra mientras se prepara el otro.
 ; ============================================================
-XS = $0600                 ; desplazamiento de cada tramo (con signo)
-NTS = $0640                ; valor de $2000 de cada tramo
 R_OBJ = 8                  ; 0-3 botellas, 4-5 arboles, 6-7 rivales
 R_CARY = 84                ; y de la pista a la altura del auto
+R_TOP = 88                 ; primera linea de la pista
 R_FAR = $1F                ; distancia de aparicion (byte alto)
 RK_GOLD = 3
 RK_TREE = 4
 RK_RIVAL = 5               ; 5 auto amarillo, 6 parlante, 7 auto verde
 
-.zeropage
+.ram
 rmode:     .res 1          ; 1 = corriendo (pantalla completa)
-palq:      .res 1          ; paleta pendiente, $FF ninguna
-palcur:    .res 1
-g_mode:    .res 1          ; 0 menu, 1 Bottle Shooter, 3 resultado de la carrera
-rfrac:     .res 1
-rstep:     .res 1
-rprev:     .res 1
-rt0:       .res 1
-racl:      .res 1
-rach:      .res 1
-rstl:      .res 1
-rsth:      .res 1
+rshow:     .res 1          ; byte alto de la tabla que se muestra
+rastp:     .res 2          ; proximo tramo de la division
+r_vars:
 rcam:      .res 2          ; posicion en la pista
-.bss
-r_px:      .res 1          ; posicion lateral con signo, 0 = centro
-r_pxf:     .res 1
-r_sp:      .res 1          ; velocidad 0-80
-r_spf:     .res 1
+r_pxw:     .res 2          ; posicion lateral con signo 8.8, 0 = centro
+r_px = r_pxw+1
+r_spw:     .res 2          ; velocidad 0-80, 8.8
+r_sp = r_spw+1
 r_c:       .res 1          ; curva actual con signo, -15..15
 r_ct:      .res 1          ; curva a la que se tiende
 r_cd:      .res 1          ; largo que le queda al tramo
-r_prl:     .res 1          ; |curva| * velocidad / 4
-r_prh:     .res 1
-r_hillf:   .res 1
 r_time:    .res 1
 r_fr:      .res 1
 r_stage:   .res 1
 r_dist:    .res 2          ; hasta el control, en unidades de 256
-r_sclo:    .res 1
-r_schi:    .res 1
-r_dig:     .res 5
+r_sclo:    .res 2
 r_turbo:   .res 1
 r_inv:     .res 1
 r_gap:     .res 1
 r_tgap:    .res 1
 r_side:    .res 1
 r_new:     .res 1
-r_first:   .res 1
 r_rgap:    .res 1
 r_beat:    .res 1
-r_k:       .res R_OBJ
+r_k:       .res R_OBJ      ; objetos: campos en IX+0, +8, +16...
 r_zl:      .res R_OBJ
 r_zh:      .res R_OBJ
 r_y:       .res R_OBJ
 r_lane:    .res R_OBJ
 r_done:    .res R_OBJ
+r_varsend:
+r_dig:     .res 5
+RZL = 8
+RZH = 16
+RY = 24
+RLANE = 32
+RDONE = 40
 .sram
 r_bmag:    .res 2
 r_best:    .res 2
@@ -70,1545 +60,1213 @@ r_best:    .res 2
 ; ------------------------------------------------------------
 ; Menu de juegos y resultado (pantallas de texto)
 u_gmenu:
-  lda new
-  and #B_U+B_D
-  beq @1
-  lda cury+5
-  eor #1
-  sta cury+5
+  ld a,(new)
+  ld c,a
+  and B_U+B_D
+  jr z,@1
+  ld hl,cury+5
+  ld a,(hl)
+  xor 1
+  ld (hl),a
 @1:
-  lda new
-  bpl @x
-  lda cury+5
-  bne race_start
-  lda #1
-  sta g_mode
-  jmp g_reset
-@x:
-  rts
+  bit 7,c
+  ret z
+  ld a,(cury+5)
+  or a
+  jr nz,race_start
+  inc a
+  ld (g_mode),a
+  jp g_reset
 
 u_result:
-  lda g_cool
-  beq @1
-  dec g_cool
-  rts
+  ld hl,g_cool
+  ld a,(hl)
+  or a
+  jr z,@1
+  dec (hl)
+  ret
 @1:
-  lda new
-  bmi race_start
+  ld a,(new)
+  rla
+  jr c,race_start
+  and $80                  ; B_B, corrido por rla
+  ret z
 to_menu:
-  lda new
-  and #B_B
-  beq @x
-  lda #0
-  sta g_mode
-  sta scrx
-  jmp all_dirty
-@x:
-  rts
+  xor a
+  ld (g_mode),a
+  ld (scrx),a
+  jp all_dirty
 
 race_start:
-  ldx #r_done+R_OBJ-1-r_px
-  lda #0
+  ld hl,r_vars
+  ld b,r_varsend-r_vars
+  xor a
 @c:
-  sta r_px,x
-  dex
-  bpl @c
-  sta rcam
-  sta rcam+1
-  sta scrx
-  sta g_trig
-  sta r_dig
-  lda #1
-  sta r_stage
-  sta r_first
-  lda #50
-  sta r_time
-  sta r_fr
-  lda #6
-  sta r_cd                 ; empieza en recta
-  sta r_gap
-  lda #2
-  sta r_tgap
-  sta r_rgap
-  jsr race_dist
-  jsr race_digits
-  lda play
-  bne @on
-  jsr toggle_play
-@on:
-  ; sin DMC durante la carrera
-  lda #1
-  sta rmode
-  lda #$0F
-  sta $4015
-  lda #1
-  sta palcur
-  ; --- cargar la pantalla con el video apagado (el audio sigue en el NMI)
-  lda #0
-  sta $2001
-  lda #2
-  jsr chr_set
-  ldx #0
-  ldy #>race_pal
-  lda #<race_pal
-  jsr load_pal
-  bit $2002
-  lda #$20
-  sta $2006
-  lda #$00
-  sta $2006
-  lda #<r_roada
-  ldy #>r_roada
-  jsr race_nt
-  lda #<r_roadb
-  ldy #>r_roadb
-  jsr race_nt
-  rts
+  ld (hl),a
+  inc hl
+  djnz @c
+  ld h,a
+  ld l,a
+  ld (scrxw),hl
+  ld (g_trig),a
+  inc a
+  ld (r_stage),a
+  ld a,50
+  ld (r_time),a
+  ld (r_fr),a
+  ld a,6
+  ld (r_cd),a              ; empieza en recta
+  ld (r_gap),a
+  ld a,2
+  ld (r_tgap),a
+  ld (r_rgap),a
+  call race_dist
+  call race_digits
+  ld a,(play)
+  or a
+  call z,toggle_play
+  ld a,1
+  ld (rmode),a
+  ld (palcur),a
+  ld a,$FF
+  ld (palq),a
+  ld a,hi(RBUF)
+  ld (rshow),a
+  ; --- cargar la pantalla con el video apagado (el audio sigue en la interrupcion)
+  ld a,1
+  ld e,$A0
+  call vreg
+  ld a,4
+  call rom_on
+  ld hl,$4000
+  call vaddr
+  ld hl,$8000
+  ld bc,R_TILES*32
+  call vcopy
+  call sram_on
+  ld hl,r_bgpal
+  ld de,r_spal
+  call load_pal
+  ld a,6
+  ld e,$FB                 ; sprites en $0000
+  call vreg
+  xor a
+  ld e,$26                 ; tapa la columna 0, que se ensucia al desplazar
+  call vreg
+  ld hl,$7800
+  call vaddr
+  ld hl,r_sky
+  ld bc,704
+  call vcopy
+  ld hl,r_roada
+  ld bc,832
+  call vcopy
+  ld hl,$7000              ; el cielo va en las dos: la division empieza una linea antes
+  call vaddr
+  ld hl,r_sky
+  ld bc,704
+  call vcopy
+  ld hl,r_roadb
+  ld bc,832
+  call vcopy
+  ld a,hi(RBUF)            ; una tabla valida para el primer cuadro
+  jp race_tables
 
 race_dist:
-  lda #<480
-  sta r_dist
-  lda #>480
-  sta r_dist+1
-  rts
-
-; una tabla de nombres: cielo + pista (A/Y) + atributos
-race_nt:
-  pha
-  tya
-  pha
-  lda #<r_sky
-  sta sptr
-  lda #>r_sky
-  sta sptr+1
-  ldx #2
-  ldy #0
-  jsr @copy
-  pla
-  sta sptr+1
-  pla
-  sta sptr
-  ldx #1
-  jsr @copy
-  ldy #0
-@r:
-  lda (sptr),y             ; 448 = 256 + 192
-  sta $2007
-  iny
-  cpy #192
-  bne @r
-  ldx #64
-@a:
-  lda #0                   ; filas 0-15 paleta 0, el resto paleta 1
-  cpx #33
-  bcs @a0
-  lda #$55
-@a0:
-  sta $2007
-  dex
-  bne @a
-  rts
-@copy:
-  ldy #0
-@p:
-  lda (sptr),y
-  sta $2007
-  iny
-  bne @p
-  inc sptr+1
-  dex
-  bne @p
-  rts
-
-; 32 colores desde A/Y, con el video apagado
-load_pal:
-  sta sptr
-  sty sptr+1
-  bit $2002
-  lda #$3F
-  sta $2006
-  lda #$00
-  sta $2006
-  tay
-@l:
-  lda (sptr),y
-  sta $2007
-  iny
-  cpy #32
-  bne @l
-  rts
-
-; bancos CHR A (fondo) y A+1 (sprites). El NMI no toca el mapper
-chr_set:
-  pha
-  ldx #5
-@a:
-  sta $A000
-  lsr a
-  dex
-  bne @a
-  pla
-  clc
-  adc #1
-  ldx #5
-@b:
-  sta $C000
-  lsr a
-  dex
-  bne @b
-  rts
+  ld hl,480
+  ld (r_dist),hl
+  ret
 
 ; vuelve a la pantalla de texto
 race_quit:
-  lda nmi_ready            ; el cuadro anterior tiene que haber salido
-  bne race_quit
-  lda #0
-  sta rmode
-  sta $2001
-  sta scrx
-  sta palcur
-  jsr chr_set
-  lda #<palette
-  ldy #>palette
-  jsr load_pal
-  bit $2002
-  lda #$20
-  sta $2006
-  lda #0
-  sta $2006
-  tax
-  ldy #8
-@c:
-  sta $2007
-  inx
-  bne @c
-  dey
-  bne @c
-  jmp all_dirty
+  xor a
+  ld (rmode),a
+  ld (scrx),a
+  ld (palcur),a
+  ld (rastp+1),a
+  ld e,$06                 ; sin interrupcion de linea antes de tocar la VRAM
+  call vreg
+  ld a,(raw)               ; que el boton 1 apretado no cuente como un toque
+  ld (rawprev),a
+  xor a
+  ld (btap),a
+  inc a
+  ld e,$A0
+  call vreg
+  call text_gfx
+  jp all_dirty
 
 ; ------------------------------------------------------------
-; Un cuadro de carrera (reemplaza al bucle normal)
-; Dibuja lo calculado, divide la pantalla y despues calcula el cuadro siguiente:
-; asi se aprovechan las lineas que sobran al final. El NMI puede llegar en medio.
+; Un cuadro de carrera (reemplaza al bucle normal): prepara el proximo mientras la
+; interrupcion de linea divide la pantalla del actual
 race_frame:
-  jsr race_sprites
-  jsr race_tables
-  lda r_first              ; el primer cuadro el video todavia esta apagado
-  bne @skip
-  jsr raster
-@skip:
-  lda #0
-  sta r_first
-  lda #1
-  sta nmi_ready
-  jsr read_pad
-  lda new
-  and #B_ST
-  beq @nst
-  lda pad
-  and #B_SEL
-  bne @nst
-  jsr toggle_play
-@nst:
-  lda pad
-  and #B_SEL
-  beq @run
-  lda new
-  and #B_L+B_R
-  beq @run
-  lda #0                   ; Select + izquierda/derecha: salir a otra pestana
-  sta g_mode
-  jsr race_quit
-  jsr sel_combo
-  jmp race_hide
-@run:
-  jsr race_logic
-  lda rmode
-  beq race_hide            ; se acabo el tiempo
-  jmp main
-race_hide:
-  jsr oam_clear
-  lda #1
-  sta nmi_ready
-  jmp main
-
-oam_clear:
-  ldx #0
-  stx oamx
-  lda #$F0
-@h:
-  sta OAM,x
-  inx
-  inx
-  inx
-  inx
-  bne @h
-  rts
+  call read_pad
+  ld a,(new)
+  and B_ST
+  call nz,toggle_play
+  ld a,(raw)               ; abajo + 1: salir
+  and B_D+B_B+B_A
+  cp B_D+B_B
+  jr z,@quit
+  call race_logic
+  ld a,(rmode)
+  or a
+  jr z,@hide               ; se acabo el tiempo
+  ld a,(rshow)
+  xor 1
+  call race_tables
+  call race_sprites
+  ld a,1
+  ld (nmi_ready),a
+  jp main
+@quit:
+  xor a
+  ld (g_mode),a
+  call race_quit
+@hide:
+  xor a
+  ld (oamn),a
+  call spr_end
+  jp main
 
 ; ------------------------------------------------------------
-; Division de pantalla. Cada vuelta dura exactamente 2 lineas:
-; 227.33 ciclos en NTSC y clones de 50 Hz, 213.125 en PAL
-raster:
-  lda #0
-  sta rfrac
-  sta rprev
-  ldy #0
-@w:
-  bit $2002                ; sprite 0, o el vblank si algo salio mal
-  bvs @hit
-  bpl @w
-  rts
-@hit:
-  lda region
-  cmp #1
-  beq @p
-  lda #85
-  sta rstep
-  ldx #R_D0N
-@d:
-  dex
-  bne @d
-  jmp raster_n
-@p:
-  lda #32
-  sta rstep
-  ldx #R_D0P
-@e:
-  dex
-  bne @e
-  jmp raster_p
-R_D0N = 10
-R_D0P = 8
+; Division de pantalla: interrupciones en las lineas 42 y 85, y de ahi en mas cada 2.
+; El desplazamiento vale desde la linea siguiente; la tabla de nombres, desde ese momento
+line_irq:
+  push hl
+  ld hl,(rastp)
+  ld a,l
+  cp R_N*2
+  jr nc,@first
+  inc l
+  ld a,(hl)
+  out (VCTRL),a
+  ld a,$82
+@set:
+  out (VCTRL),a
+  dec l
+  ld a,(hl)
+  out (VCTRL),a
+  ld a,$88
+  out (VCTRL),a
+  inc l
+  inc l
+@x:
+  ld (rastp),hl
+  pop hl
+  pop af
+  ei
+  ret
+@first:
+  inc a
+  inc a
+  jr nz,@end               ; $FE = la de la linea 42, que ya recargo el contador con 42
+  ld l,a
+  inc a
+  out (VCTRL),a
+  ld a,$8A
+  out (VCTRL),a
+  jr @x
+@end:
+  pop hl
+  pop af
+  ei
+  ret
 
-.align 128
-raster_n:
-@l:
-  lda XS,y                 ; 1) con la linea ya copiada: tabla y desplazamiento grueso
-  and #$F8                 ;    nuevos, desplazamiento fino todavia viejo
-  sta rt0
-  lda rprev
-  and #7
-  ora rt0
-  ldx NTS,y
-  sta $2005
-  stx $2000
-  sta $2005
-  ldx #11
-@a:
-  dex
-  bne @a
-  nop
-  nop
-  nop
-  lda XS,y                 ; 2) en el hblank: desplazamiento fino nuevo
-  sta rprev
-@hb:
-  sta $2005
-  sta $2005
-  lda rfrac
-  clc
-  adc rstep
-  sta rfrac
-  bcs @c
-@c:
-  ldx #18
-@b:
-  dex
-  bne @b
-  nop
-  nop
-  nop
-  iny
-  cpy #R_N
-  bne @l
-  rts
-.align 128
-raster_p:
-@l:
-  lda XS,y
-  and #$F8
-  sta rt0
-  lda rprev
-  and #7
-  ora rt0
-  ldx NTS,y
-  sta $2005
-  stx $2000
-  sta $2005
-  ldx #10
-@a:
-  dex
-  bne @a
-  nop
-  nop
-  lda XS,y
-  sta rprev
-@hb:
-  sta $2005
-  sta $2005
-  lda rfrac
-  clc
-  adc rstep
-  sta rfrac
-  bcs @c
-@c:
-  ldx #17
-@b:
-  dex
-  bne @b
-  nop
-  nop
-  iny
-  cpy #R_N
-  bne @l
-  rts
+; prepara la division del cuadro que empieza (desde la interrupcion de cuadro)
+race_split:
+  ld a,(rshow)
+  ld h,a
+  ld l,$FE
+  ld (rastp),hl
+  ld a,(scrx)
+  neg
+  out (VCTRL),a
+  ld a,$88
+  out (VCTRL),a
+  ld a,42
+  out (VCTRL),a
+  ld a,$8A
+  out (VCTRL),a
+  ld a,$36                 ; con interrupcion de linea y la columna 0 tapada
+  out (VCTRL),a
+  ld a,$80
+  out (VCTRL),a
+  ret
 
 ; ------------------------------------------------------------
-; Tablas del cuadro: XS = camara lateral - curva; NTS = franja segun la profundidad
+; Tablas del cuadro en la pagina A: por tramo, desplazamiento = curva - camara lateral
+; y tabla de nombres segun la franja que toca a esa profundidad
 race_tables:
-  lda r_px                 ; pendiente por tramo = px * 1.25 / 256
-  cmp #$80
-  ror a
-  cmp #$80
-  ror a
-  clc
-  adc r_px
-  sta rstl
-  ldx #0
-  cmp #$80
-  bcc @s
-  dex
-@s:
-  stx rsth
-  lda #0
-  sta racl
-  sta rach
-  lda r_c
-  bpl @cp
-  eor #$FF
-  clc
-  adc #1
+  push af
+  ld a,(r_px)              ; pendiente por tramo = px * 1.25 / 256
+  ld c,a
+  sra a
+  sra a
+  add a,c
+  ld e,a
+  ld a,c                   ; el signo es el de px (px * 1.25 puede pasar de 127)
+  rla
+  sbc a,a
+  ld d,a
+  ld hl,0                  ; se acumula ya con el signo cambiado
+  or a
+  sbc hl,de
+  ex de,hl
+  ld hl,0
+  exx
+  ld a,(r_c)
+  or a
+  ld c,0                   ; C = 0 curva a la derecha
+  jp p,@cp
+  neg
+  inc c
 @cp:
-  tax
-  lda r_cur_lo,x
-  sta sptr
-  lda r_cur_hi,x
-  sta sptr+1
-  ldy #0
-  lda r_c
-  bmi @left
+  ld hl,r_cur
+  rst $10                  ; HL = perfil de la curva
+  ex (sp),hl               ; H = pagina guardada con push af
+  ld d,h
+  pop hl
+  ld e,0                   ; DE = tabla que se escribe
+  ld a,(rcam)
+  ld ixl,a
+  ld ixh,R_N
+  ld a,c
+  or a
+  ld bc,r_ztab
+  jr nz,@left
 @r:
-  lda racl
-  clc
-  adc rstl
-  sta racl
-  lda rach
-  adc rsth
-  sta rach
-  sec
-  sbc (sptr),y
-  sta XS,y
-  lda r_ztab,y
-  clc
-  adc rcam
-  eor XS,y
-  asl a
-  lda #$44
-  rol a
-  sta NTS,y
-  iny
-  cpy #R_N
-  bne @r
-  rts
+  exx
+  add hl,de
+  ld a,h
+  exx
+  add a,(hl)
+  inc hl
+  ld (de),a
+  inc e
+  ld a,(bc)
+  inc bc
+  add a,ixl
+  rlca
+  rlca
+  or $FD                   ; $FF = tabla en $3800, $FD = en $3000
+  ld (de),a
+  inc e
+  dec ixh
+  jr nz,@r
+  ret
 @left:
-  lda racl
-  clc
-  adc rstl
-  sta racl
-  lda rach
-  adc rsth
-  sta rach
-  clc
-  adc (sptr),y
-  sta XS,y
-  lda r_ztab,y
-  clc
-  adc rcam
-  eor XS,y
-  asl a
-  lda #$44
-  rol a
-  sta NTS,y
-  iny
-  cpy #R_N
-  bne @left
-  rts
+  exx
+  add hl,de
+  ld a,h
+  exx
+  sub (hl)
+  inc hl
+  ld (de),a
+  inc e
+  ld a,(bc)
+  inc bc
+  add a,ixl
+  rlca
+  rlca
+  or $FD
+  ld (de),a
+  inc e
+  dec ixh
+  jr nz,@left
+  ret
 
 ; ------------------------------------------------------------
 race_logic:
   ; --- reloj
-  dec r_fr
-  bne @tok
-  lda #60                  ; siempre 60 cuadros: a 50 Hz todo va igual de lento, auto y reloj
-  sta r_fr
-  dec r_time
-  bne @tok
-  jmp race_end
+  ld hl,r_fr
+  dec (hl)
+  jr nz,@tok
+  ld (hl),60               ; siempre 60 cuadros: a 50 Hz todo va igual de lento, auto y reloj
+  ld hl,r_time
+  dec (hl)
+  jp z,race_end
 @tok:
-  lda r_inv
-  beq @ni
-  dec r_inv
-@ni:
-  ; --- velocidad
-  ldx #63                  ; maxima
-  lda r_turbo
-  beq @nt
-  dec r_turbo
-  ldx #80
-  lda r_spf
-  clc
-  adc #160
-  sta r_spf
-  bcc @nt
-  inc r_sp
+  ld hl,r_inv
+  call dec0
+  ; --- velocidad: HL = 8.8, C = maxima
+  ld hl,(r_spw)
+  ld c,63
+  ld a,(r_turbo)
+  or a
+  jr z,@nt
+  dec a
+  ld (r_turbo),a
+  ld c,80
+  ld de,160
+  add hl,de
 @nt:
-  stx tmp0
-  lda r_px                 ; fuera de la pista
-  bpl @ab
-  eor #$FF
-  clc
-  adc #1
+  ld a,(r_px)              ; fuera de la pista
+  or a
+  jp p,@ab
+  neg
 @ab:
-  cmp #68
-  bcc @onr
-  lda r_sp
-  cmp #28
-  bcc @onr
-  dec r_sp
+  cp 68
+  jr c,@onr
+  ld a,h
+  cp 28
+  jr c,@onr
+  dec h
 @onr:
-  lda pad
-  and #B_B
-  bne @brake
-  lda pad
-  bmi @gas
-  lda #40
-  bne @slow
-@brake:
-  lda #220
+  ld a,(pad)
+  ld b,a
+  ld de,220
+  bit 6,b
+  jr nz,@slow
+  ld de,52
+  bit 7,b
+  jr nz,@gas
+  ld de,40
 @slow:
-  sta tmp1
-  lda r_spf
-  sec
-  sbc tmp1
-  sta r_spf
-  lda r_sp
-  sbc #0
-  bcs @sv
-  lda #0
-  sta r_spf
-@sv:
-  sta r_sp
-  jmp @cap
+  or a
+  sbc hl,de
+  jr nc,@cap
+  ld hl,0
+  jr @cap
 @gas:
-  lda r_spf
-  clc
-  adc #52
-  sta r_spf
-  bcc @cap
-  inc r_sp
+  add hl,de
 @cap:
-  lda r_sp
-  cmp tmp0
-  bcc @spok
-  beq @spok
-  dec r_sp
+  ld a,c
+  cp h
+  jr nc,@spok
+  dec h
 @spok:
+  ld (r_spw),hl
   ; --- avanzar
-  lda rcam
-  clc
-  adc r_sp
-  sta rcam
-  bcc @nwrap
-  inc rcam+1
-  jsr race_unit
+  ld a,(rcam)
+  add a,h
+  ld (rcam),a
+  jr nc,@nwrap
+  ld hl,rcam+1
+  inc (hl)
+  call race_unit
 @nwrap:
   ; --- fuerza de la curva = |c| * velocidad / 4
-  lda #0
-  sta r_prh
-  ldx r_c
-  beq @pz
-  bpl @pp
-  txa
-  eor #$FF
-  tax
-  inx
+  ld hl,0
+  ld a,(r_sp)
+  ld e,a
+  ld d,0
+  ld a,(r_c)
+  ld c,a
+  or a
+  jr z,@steer
+  jp p,@pp
+  neg
 @pp:
-  clc
-  adc r_sp
-  bcc @p1
-  inc r_prh
-  clc
-@p1:
-  dex
-  bne @pp
-@pz:
-  lsr r_prh
-  ror a
-  lsr r_prh
-  ror a
-  sta r_prl
-  lda r_c
-  bmi @cl
-  ; curva a la derecha: empuja a la izquierda, el horizonte corre
-  lda r_pxf
-  sec
-  sbc r_prl
-  sta r_pxf
-  lda r_px
-  sbc r_prh
-  sta r_px
-  lda r_hillf
-  clc
-  adc r_prl
-  sta r_hillf
-  lda scrx
-  adc r_prh
-  sta scrx
-  jmp @steer
+  ld b,a
+@mu:
+  add hl,de
+  djnz @mu
+  srl h
+  rr l
+  srl h
+  rr l
+  ex de,hl
+  ld hl,(r_pxw)
+  or a
+  bit 7,c
+  jr nz,@cl
+  sbc hl,de                ; a la derecha: empuja a la izquierda, el horizonte corre
+  ld (r_pxw),hl
+  ld hl,(scrxw)
+  add hl,de
+  jr @hz
 @cl:
-  lda r_pxf
-  clc
-  adc r_prl
-  sta r_pxf
-  lda r_px
-  adc r_prh
-  sta r_px
-  lda r_hillf
-  sec
-  sbc r_prl
-  sta r_hillf
-  lda scrx
-  sbc r_prh
-  sta scrx
+  add hl,de
+  ld (r_pxw),hl
+  ld hl,(scrxw)
+  or a
+  sbc hl,de
+@hz:
+  ld (scrxw),hl
 @steer:
-  ldx #0
-  lda r_sp
-  beq @st0
-  inx
-  cmp #20
-  bcc @st0
-  inx
+  ld c,0
+  ld a,(r_sp)
+  or a
+  jr z,@st0
+  inc c
+  cp 20
+  jr c,@st0
+  inc c
 @st0:
-  stx tmp1
-  lda pad
-  and #B_R
-  beq @nr
-  lda r_px
-  clc
-  adc tmp1
-  sta r_px
+  ld a,(pad)
+  ld b,a
+  ld a,(r_px)
+  bit 0,b
+  jr z,@nr
+  add a,c
 @nr:
-  lda pad
-  and #B_L
-  beq @nl
-  lda r_px
-  sec
-  sbc tmp1
-  sta r_px
+  bit 1,b
+  jr z,@nl
+  sub c
 @nl:
-  lda r_px                 ; limites -88..88
-  bmi @neg
-  cmp #89
-  bcc @lim
-  lda #88
-  bne @sl
+  or a                     ; limites -88..88
+  jp m,@neg
+  cp 89
+  jr c,@lim
+  ld a,88
+  jr @lim
 @neg:
-  cmp #168
-  bcs @lim
-  lda #168
-@sl:
-  sta r_px
+  cp 168
+  jr nc,@lim
+  ld a,168
 @lim:
+  ld (r_px),a
 
   ; --- objetos
-  ldx #R_OBJ-1
+  ld ix,r_k
+  ld b,R_OBJ
 @o:
-  lda r_k,x
-  jeq @on
-  cmp #RK_RIVAL
-  bcc @still
-  tay                      ; los rivales tambien avanzan
-  lda r_zl,x
-  clc
-  adc r_rsp-RK_RIVAL,y
-  sta r_zl,x
-  bcc @still
-  inc r_zh,x
-@still:
-  lda r_zl,x
-  sec
-  sbc rcam
-  sta tmp1
-  lda r_zh,x
-  sbc rcam+1
-  cmp #$20
-  bcs @far
-  cmp #8
-  bcs @mid
-  asl a                    ; cerca: distancia / 8
-  asl a
-  asl a
-  asl a
-  asl a
-  sta tmp2
-  lda tmp1
-  lsr a
-  lsr a
-  lsr a
-  ora tmp2
-  tay
-  lda r_near,y
-  jmp @y
-@mid:
-  asl a                    ; lejos: distancia / 32
-  asl a
-  asl a
-  sta tmp2
-  lda tmp1
-  lsr a
-  lsr a
-  lsr a
-  lsr a
-  lsr a
-  ora tmp2
-  tay
-  lda r_far-64,y
-  jmp @y
-@far:
-  cmp #$F0                 ; ya paso
-  bcs @gone
-  cmp #$28                 ; un rival que se escapo
-  bcs @lost
-  lda #254                 ; todavia no se ve
-  bne @y
-@lost:
-  lda #0
-  sta r_k,x
-  beq @on
-@gone:
-  lda #255
-@y:
-  sta r_y,x
-  cmp #254
-  beq @on
-  cmp #R_CARY
-  bcs @near
-  cmp #72                  ; se volvio a adelantar: puede chocar de nuevo
-  bcs @on
-  lda #0
-  sta r_done,x
-  beq @on
-@near:
-  lda r_done,x
-  bne @passed
-  inc r_done,x
-  jsr race_touch
-@passed:
-  lda r_y,x
-  cmp #104
-  bcc @on
-  lda #0
-  sta r_k,x
-@on:
-  dex
-  jpl @o
+  push bc
+  ld a,(ix+0)
+  or a
+  call nz,race_obj
+  pop bc
+  inc ix
+  djnz @o
 
   ; --- aparicion de botellas, con un sonido de la cancion si esta sonando
-  lda r_gap
-  bne @nog
-  lda play
-  beq @sp
-  lda g_trig
-  beq @nog
+  ld a,(r_gap)
+  or a
+  jr nz,@nog
+  ld a,(play)
+  or a
+  jr z,@sp
+  ld a,(g_trig)
+  or a
+  jr z,@nog
 @sp:
-  jsr race_spawn
+  call race_spawn
 @nog:
-  lda #0
-  sta g_trig
-  rts
+  xor a
+  ld (g_trig),a
+  ret
 
-; El objeto X llego a la altura del auto
+; mueve el objeto IX (tipo en A)
+race_obj:
+  ld l,(ix+RZL)
+  ld h,(ix+RZH)
+  cp RK_RIVAL
+  jr c,@still
+  push hl                  ; los rivales tambien avanzan
+  ld hl,r_rsp-RK_RIVAL
+  rst $08
+  pop hl
+  ld e,a
+  ld d,0
+  add hl,de
+  ld (ix+RZL),l
+  ld (ix+RZH),h
+@still:
+  ld de,(rcam)
+  or a
+  sbc hl,de                ; HL = distancia
+  ld a,h
+  cp $20
+  jr nc,@far
+  cp 8
+  jr nc,@mid
+  add hl,hl                ; cerca: distancia / 8
+  add hl,hl
+  add hl,hl
+  add hl,hl
+  add hl,hl
+  ld a,h
+  ld hl,r_near
+  jr @y0
+@mid:
+  add hl,hl                ; lejos: distancia / 32
+  add hl,hl
+  add hl,hl
+  ld a,h
+  sub 64
+  ld hl,r_far
+@y0:
+  rst $08
+  jr @y
+@far:
+  cp $F0                   ; ya paso
+  jr nc,@gone
+  cp $28                   ; un rival que se escapo
+  jr nc,@lost
+  ld (ix+RY),254           ; todavia no se ve
+  ret
+@lost:
+  ld (ix+0),0
+  ret
+@gone:
+  ld a,255
+@y:
+  ld (ix+RY),a
+  cp R_CARY
+  jr nc,@near
+  cp 72                    ; se volvio a adelantar: puede chocar de nuevo
+  ret nc
+  ld (ix+RDONE),0
+  ret
+@near:
+  cp 254
+  ret z
+  ld a,(ix+RDONE)
+  or a
+  jr nz,@passed
+  ld (ix+RDONE),1
+  call race_touch
+@passed:
+  ld a,(ix+RY)
+  cp 104
+  ret c
+  ld (ix+0),0
+  ret
+
+; El objeto IX llego a la altura del auto
 race_touch:
-  lda r_k,x
-  cmp #RK_TREE
-  beq @x
-  ldy r_lane,x
-  lda r_lanecar,y
-  sec
-  sbc r_px
-  bpl @a
-  eor #$FF
-  clc
-  adc #1
+  ld a,(ix+0)
+  cp RK_TREE
+  ret z
+  ld a,(ix+RLANE)
+  ld hl,r_lanecar
+  rst $08
+  ld hl,r_px
+  sub (hl)
+  jp p,@a
+  neg
 @a:
-  sta tmp0
-  ldy #18                  ; ancho del choque
-  lda r_k,x
-  cmp #RK_RIVAL
-  bcc @w
-  ldy #22
+  ld c,a
+  ld b,18                  ; ancho del choque
+  ld a,(ix+0)
+  cp RK_RIVAL
+  jr c,@w
+  ld b,22
 @w:
-  sty tmp1
-  lda tmp0
-  cmp tmp1
-  bcs @miss
-  lda r_k,x
-  cmp #RK_GOLD
-  beq @gold
-  lda r_inv
-  bne @x
-  lda r_k,x
-  cmp #RK_RIVAL
-  bcc @bottle
-  lda #20                  ; choque con un rival: sigue su camino y tu quedas atras
-  cmp r_sp
-  bcs @hit
-  sta r_sp
-  bcc @hit
+  ld a,c
+  cp b
+  ld a,(ix+0)
+  jr nc,@miss
+  cp RK_GOLD
+  jr z,@gold
+  ld b,a
+  ld a,(r_inv)
+  or a
+  ret nz
+  ld a,b
+  ld hl,r_sp
+  cp RK_RIVAL
+  jr c,@bottle
+  ld a,20                  ; choque con un rival: sigue su camino y tu quedas atras
+  cp (hl)
+  jr nc,@hit
+  ld (hl),a
+  jr @hit
 @bottle:
-  lda #0                   ; choque: se rompe la botella y se pierde velocidad
-  sta r_k,x
-  sta r_turbo
-  lda r_sp
-  lsr a
-  lsr a
-  sta r_sp
+  ld (ix+0),0              ; choque: se rompe la botella y se pierde velocidad
+  srl (hl)
+  srl (hl)
 @hit:
-  lda #0
-  sta r_turbo
-  lda #70
-  sta r_inv
-  lda #1
-  sta pv_req
-@x:
-  rts
+  xor a
+  ld (r_turbo),a
+  ld a,70
+  ld (r_inv),a
+  ld a,1
+  ld (pv_req),a
+  ret
 @gold:
-  lda #0
-  sta r_k,x
-  lda #150
-  sta r_turbo
-  lda #6
-  sta pv_req
-  lda #10
-  jmp race_score
+  ld (ix+0),0
+  ld a,150
+  ld (r_turbo),a
+  ld a,6
+  ld (pv_req),a
+  ld a,10
+  jr race_score
 @miss:
-  lda r_k,x
-  cmp #RK_GOLD
-  beq @x
-  cmp #RK_RIVAL
-  lda #1                   ; esquivada
-  bcc race_score
-  lda #5                   ; rival adelantado
+  cp RK_GOLD
+  ret z
+  cp RK_RIVAL
+  ld a,1                   ; esquivada
+  jr c,race_score
+  ld a,5                   ; rival adelantado
 race_score:
-  clc
-  adc r_sclo
-  sta r_sclo
-  bcc race_digits
-  inc r_schi
-; digitos del puntaje (solo cuando cambia; conserva X)
-race_digits:
-  lda r_sclo
-  sta tmp1
-  lda r_schi
-  sta tmp2
-  ldy #4
-@d:
-  lda #0
-  sta r_dig,y
-@s:
-  lda tmp1
-  sec
-  sbc ten_lo,y
-  sta tmp0
-  lda tmp2
-  sbc ten_hi,y
-  bcc @n
-  sta tmp2
-  lda tmp0
-  sta tmp1
-  lda r_dig,y
-  adc #0                   ; C = 1
-  sta r_dig,y
-  bne @s
+  ld hl,(r_sclo)
+  add a,l
+  ld l,a
+  jr nc,@n
+  inc h
 @n:
-  dey
-  bpl @d
-  rts
+  ld (r_sclo),hl
+; cifras del puntaje (solo cuando cambia)
+race_digits:
+  push ix
+  ld hl,(r_sclo)
+  call digits
+  pop ix
+  ld hl,dig
+  ld de,r_dig
+  ld bc,5
+  ldir
+  ret
 
 ; Cada 256 unidades de pista
 race_unit:
-  lda r_gap
-  beq @g
-  dec r_gap
-@g:
-  dec r_rgap
-  bne @nr
-  jsr race_rival
-@nr:
-  dec r_tgap
-  bne @tr
-  lda #4
-  sta r_tgap
-  lda r_side
-  eor #1
-  sta r_side
-  clc
-  adc #4
-  tax
-  lda r_k,x
-  bne @tr
-  lda #RK_TREE
-  sta r_k,x
-  lda r_side
-  clc
-  adc #5
-  jsr race_put
+  ld hl,r_gap
+  call dec0
+  ld hl,r_rgap
+  dec (hl)
+  call z,race_rival
+  ld hl,r_tgap
+  dec (hl)
+  jr nz,@tr
+  ld (hl),4
+  ld a,(r_side)
+  xor 1
+  ld (r_side),a
+  ld ix,r_k+4
+  jr z,@s0
+  inc ix
+@s0:
+  ld b,a
+  ld a,(ix+0)
+  or a
+  jr nz,@tr
+  ld (ix+0),RK_TREE
+  ld a,b
+  add a,5
+  call race_put
 @tr:
   ; la curva se acerca de a uno a su valor
-  lda r_c
-  cmp r_ct
-  beq @seg
-  sec
-  sbc r_ct
-  bmi @up
-  dec r_c
-  jmp @seg
-@up:
-  inc r_c
+  ld a,(r_ct)
+  ld hl,r_c
+  sub (hl)
+  jr z,@seg
+  jp m,@cdn
+  inc (hl)
+  jr @seg
+@cdn:
+  dec (hl)
 @seg:
-  dec r_cd
-  bne @dist
-  jsr random
-  jsr random
-  lda rng
-  and #15
-  clc
-  adc #14                  ; largo 14-29
-  sta r_cd
-  lda r_stage              ; curvas mas cerradas en cada etapa: 6, 8, 10... 15
-  asl a
-  clc
-  adc #4
-  cmp #15
-  bcc @mx
-  lda #15
+  ld hl,r_cd
+  dec (hl)
+  jr nz,@dist
+  call random2
+  and 15
+  add a,14                 ; largo 14-29
+  ld (r_cd),a
+  ld a,(r_stage)           ; curvas mas cerradas en cada etapa: 6, 8, 10... 15
+  add a,a
+  add a,4
+  cp 15
+  jr c,@mx
+  ld a,15
 @mx:
-  sta tmp0
-  jsr random
-  jsr random
-  lda rng
-  and #15
-  cmp tmp0
-  bcc @ok
-  lda #0                   ; las que se pasan son rectas
+  ld c,a
+  call random2
+  ld b,a
+  and 15
+  cp c
+  jr c,@ok
+  xor a                    ; las que se pasan son rectas
 @ok:
-  bit rng
-  bvc @pos
-  eor #$FF
-  clc
-  adc #1
+  bit 6,b
+  jr z,@pos
+  neg
 @pos:
-  sta r_ct
+  ld (r_ct),a
 @dist:
-  lda r_dist
-  bne @d1
-  dec r_dist+1
-@d1:
-  dec r_dist
-  lda r_dist
-  ora r_dist+1
-  beq @check
-  and #0
-  lda r_dist
-  and #7                   ; 10 puntos cada tanto por avanzar
-  bne @x
-  lda #1
-  jmp race_score
-@x:
-  rts
+  ld hl,(r_dist)
+  dec hl
+  ld (r_dist),hl
+  ld a,h
+  or l
+  jr z,@check
+  ld a,l                   ; 10 puntos cada tanto por avanzar
+  and 7
+  ret nz
+  inc a
+  jr race_score
 @check:
   ; punto de control: tiempo extra, nuevo paisaje
-  inc r_stage
-  jsr race_dist
-  lda r_stage
-  cmp #8
-  bcc @tb
-  lda #8
+  ld hl,r_stage
+  inc (hl)
+  call race_dist
+  ld a,(r_stage)
+  cp 8
+  jr c,@tb
+  ld a,8
 @tb:
-  tay
-  lda r_bonus-2,y
-  clc
-  adc r_time
-  cmp #99
-  bcc @t
-  lda #99
+  ld hl,r_bonus-2
+  rst $08
+  ld hl,r_time
+  add a,(hl)
+  cp 99
+  jr c,@t
+  ld a,99
 @t:
-  sta r_time
-  lda r_stage
+  ld (hl),a
+  ld a,(r_stage)
 @m3:
-  cmp #4
-  bcc @pl
-  sbc #3
-  bne @m3
+  cp 4
+  jr c,@pl
+  sub 3
+  jr @m3
 @pl:
-  sta palcur
-  sta palq
-  lda #4
-  sta pv_req
-  lda #50
-  jmp race_score
+  ld (palcur),a
+  ld (palq),a
+  ld a,4
+  ld (pv_req),a
+  ld a,50
+  jp race_score
 
 ; un rival nuevo, si hay lugar
 race_rival:
-  lda #12
-  sta r_rgap
-  ldx #6
-  lda r_k,x
-  beq @put
-  inx
-  lda r_k,x
-  bne @x
+  ld (hl),12
+  ld ix,r_k+6
+  ld a,(ix+0)
+  or a
+  jr z,@put
+  inc ix
+  ld a,(ix+0)
+  or a
+  ret nz
 @put:
-  jsr random
-  jsr random
-  lda rng
-  and #3
-  tay
-  lda r_rkind,y
-  sta r_k,x
-  jsr random
-  lda rng
-  eor frame
-  and #7
-  tay
-  lda r_lanes,y
-  jmp race_put
-@x:
-  rts
+  call random2
+  and 3
+  ld hl,r_rkind
+  rst $08
+  ld (ix+0),a
+  jr rnd_lane
 
 race_spawn:
-  ldx #3
+  ld ix,r_k
+  ld b,4
 @f:
-  lda r_k,x
-  beq @put
-  dex
-  bpl @f
-  rts
+  ld a,(ix+0)
+  or a
+  jr z,@put
+  inc ix
+  djnz @f
+  ret
 @put:
-  jsr random
-  jsr random
-  lda rng
-  and #15
-  tay
-  lda r_kinds,y
-  sta r_k,x
-  jsr random
-  jsr random
-  lda rng
-  eor frame
-  and #7
-  tay
-  lda r_lanes,y
-  jsr race_put
-  ldy r_stage
-  cpy #8
-  bcc @g
-  ldy #8
+  call random2
+  and 15
+  ld hl,r_kinds
+  rst $08
+  ld (ix+0),a
+  ld a,(r_stage)
+  cp 8
+  jr c,@g
+  ld a,8
 @g:
-  lda r_gaps-1,y
-  sta r_gap
-  rts
+  ld hl,r_gaps-1
+  rst $08
+  ld (r_gap),a
+rnd_lane:
+  call random2
+  ld hl,frame
+  xor (hl)
+  and 7
+  ld hl,r_lanes
+  rst $08
 
-; coloca el objeto X en el carril A, al fondo
+; coloca el objeto IX en el carril A, al fondo
 race_put:
-  sta r_lane,x
-  lda #0
-  sta r_done,x
-  lda #254
-  sta r_y,x
-  lda rcam
-  sta r_zl,x
-  lda rcam+1
-  clc
-  adc #R_FAR
-  sta r_zh,x
-  rts
+  ld (ix+RLANE),a
+  ld (ix+RDONE),0
+  ld (ix+RY),254
+  ld hl,(rcam)
+  ld (ix+RZL),l
+  ld a,h
+  add a,R_FAR
+  ld (ix+RZH),a
+  ret
 
 ; fin: vuelve al texto con el resultado
 race_end:
-  lda #3
-  sta g_mode
-  lda #40
-  sta g_cool
-  jsr race_best
-  lda r_best
-  cmp r_sclo
-  lda r_best+1
-  sbc r_schi
-  bcs @x
-  lda r_sclo
-  sta r_best
-  lda r_schi
-  sta r_best+1
-  lda #1
-  sta r_new
+  ld a,3
+  ld (g_mode),a
+  ld a,40
+  ld (g_cool),a
+  call race_best
+  ld hl,(r_best)
+  ld de,(r_sclo)
+  or a
+  sbc hl,de
+  jr nc,@x
+  ld (r_best),de
+  ld a,1
+  ld (r_new),a
 @x:
-  jmp race_quit
+  jp race_quit
 
 ; inicializa el record la primera vez
 race_best:
-  lda r_bmag
-  cmp #'R'
-  bne @n
-  lda r_bmag+1
-  cmp #'C'
-  beq @x
-@n:
-  lda #'R'
-  sta r_bmag
-  lda #'C'
-  sta r_bmag+1
-  lda #0
-  sta r_best
-  sta r_best+1
-@x:
-  rts
+  ld hl,(r_bmag)
+  ld de,$4352              ; "RC"
+  or a
+  sbc hl,de
+  ret z
+  ld (r_bmag),de
+  ld hl,0
+  ld (r_best),hl
+  ret
 
 ; ------------------------------------------------------------
 race_sprites:
-  ldx #0                   ; golpe del parlante: el primer paso de cada negra
-  lda play
-  beq @nb
-  lda vis_step
-  and #3
-  bne @nb
-  ldx #4
+  ld a,(play)              ; golpe del parlante: el primer paso de cada negra
+  or a
+  jr z,@nb
+  ld a,(vis_step)
+  and 3
+  ld a,0
+  jr nz,@nb
+  ld a,4
 @nb:
-  stx r_beat
-  lda #0                   ; el resto de la lista se limpia al final
-  sta oamx
-  ; sprite 0: un punto escondido detras de la montana, en la linea 125
-  lda #118
-  sta tmp1
-  lda #100
-  sta tmp0
-  lda #13
-  sta tmp2
-  lda #$20
-  sta tmp3
-  jsr spr
-  ; --- tablero: tiempo, etapa, velocidad, puntaje
-  lda #0
-  sta tmp3
-  lda #16
-  sta tmp1
-  lda #24
-  sta tmp0
-  lda #11
-  sta tmp2
-  jsr spr_adv
-  lda r_time
-  jsr two_digits
-  lda #96
-  sta tmp0
-  lda r_stage              ; entran 8 sprites por linea: desde la 10, sin bandera
-  cmp #10
-  bcs @s2
-  lda #12
-  sta tmp2
-  jsr spr_adv
-  lda r_stage
-  jsr digit
-  jmp @sp
+  ld (r_beat),a
+  ; --- tablero, siempre en los sprites 0-13: una fila en cada cuadro
+  ld a,(frame)
+  rra
+  ld a,8
+  jr c,@row2
+  xor a
+  ld (oamn),a
+  ld de,8*256+24
+  ld c,11
+  call spr_adv
+  ld a,(r_time)
+  call two_digits
+  ld e,96
+  ld a,(r_stage)           ; entran 8 sprites por linea: desde la 10, sin bandera
+  cp 10
+  jr nc,@s2
+  ld c,12
+  call spr_adv
+  ld a,(r_stage)
+  call digit
+  jr @sp
 @s2:
-  jsr two_digits
+  call two_digits
 @sp:
-  lda #200
-  sta tmp0
-  lda r_sp                 ; km/h = velocidad x 3
-  asl a
-  adc r_sp
-  ldy #0
+  ld e,200
+  ld a,(r_sp)              ; km/h = velocidad x 3
+  ld b,a
+  add a,a
+  add a,b
+  ld b,$FF
 @h:
-  cmp #100
-  bcc @h1
-  sbc #100
-  iny
-  bne @h
-@h1:
-  pha
-  tya
-  jsr digit
-  pla
-  jsr two_digits
-  lda #28
-  sta tmp1
-  lda #184
-  sta tmp0
-  ldy #4
+  inc b
+  sub 100
+  jr nc,@h
+  add a,100
+  push af
+  ld a,b
+  call digit
+  pop af
+  call two_digits
+  jr @hud
+@row2:
+  ld (oamn),a
+  ld de,20*256+184
+  ld hl,r_dig
+  ld b,5
 @sc:
-  lda r_dig,y
-  jsr digit
-  dey
-  bpl @sc
-  lda #0
-  jsr digit
-  ; --- auto (4 x 3, la mitad derecha espejada)
-  lda r_inv
-  and #4
-  beq @car
-  jmp @objs
-@car:
-  lda r_px                 ; centro = 128 + px - XS
-  clc
-  adc #112
-  sec
-  sbc XS+R_CARY/2
-  sta tmp0
-  sta rt0
-  lda #194
-  sta tmp1
-  lda #R_CAR
-  sta tmp2
-  ldy #3
-@cr:
-  lda #0
-  sta tmp3
-  jsr spr_adv
-  inc tmp2
-  jsr spr_adv
-  lda #$40
-  sta tmp3
-  jsr spr_adv
-  dec tmp2
-  jsr spr_adv
-  inc tmp2
-  inc tmp2
-  lda rt0
-  sta tmp0
-  lda tmp1
-  clc
-  adc #8
-  sta tmp1
-  dey
-  bne @cr
+  ld a,(hl)
+  inc hl
+  call digit
+  djnz @sc
+  xor a
+  call digit
+@hud:
+  ld a,14
+  ld (oamn),a
+  ; --- auto, 4 x 3 tiles
+  ld a,(r_inv)
+  and 4
+  jr nz,@objs
+  ld a,(rshow)             ; centro = 128 + px + desplazamiento del tramo
+  xor 1
+  ld h,a
+  ld l,R_CARY/2*2
+  ld a,(r_px)
+  add a,112
+  add a,(hl)
+  ld e,a
+  ld d,154
+  ld bc,3*256+R_CAR
+  ld l,4
+  call spr_block
 @objs:
-  ldx #R_OBJ-1
+  ld ix,r_k
+  ld b,R_OBJ
 @o:
-  stx rstl
-  lda r_k,x
-  beq @on
-  lda r_y,x
-  cmp #104
-  bcs @on
-  jsr draw_obj
+  push bc
+  ld a,(ix+0)
+  or a
+  jr z,@on
+  ld a,(ix+RY)
+  cp 104
+  call c,draw_obj
 @on:
-  ldx rstl
-  dex
-  bpl @o
-  ldx oamx                 ; nunca llega a 64 sprites
-  lda #$F0
-@cl:
-  sta OAM,x
-  inx
-  inx
-  inx
-  inx
-  bne @cl
-  rts
+  pop bc
+  inc ix
+  djnz @o
+  jp spr_end
 
-spr_adv:
-  jsr spr
-  lda tmp0
-  clc
-  adc #8
-  sta tmp0
-  rts
 two_digits:
-  ldy #0
+  ld b,$FF
 @t:
-  cmp #10
-  bcc @u
-  sbc #10
-  iny
-  bne @t
-@u:
-  pha
-  tya
-  jsr digit
-  pla
+  inc b
+  sub 10
+  jr nc,@t
+  add a,10
+  push af
+  ld a,b
+  call digit
+  pop af
 digit:
-  clc
-  adc #1
-  sta tmp2
-  jmp spr_adv
+  inc a
+  ld c,a
+  jp spr_adv
 
-; objeto X con su base en la linea A de la pista
+; objeto IX con su base en la linea A de la pista
 draw_obj:
-  ldy oamx
-  cpy #216
-  bcc @room
-  rts
-@room:
-  sta rsth
-  ldy #0                   ; tamano segun la distancia
+  ld b,a                   ; B = linea
+  ld hl,r_szy              ; C = tamano segun la distancia
+  ld c,0
 @sz:
-  cmp r_szy,y
-  bcc @szok
-  iny
-  bne @sz
+  cp (hl)
+  jr c,@szok
+  inc hl
+  inc c
+  jr @sz
 @szok:
-  sty rach
-  tay
-  lda r_k,x                ; clase de dibujo + tamano
-  tax
-  lda r_kcls-1,x
-  cpx #6
-  bne @ns
-  clc
-  adc r_beat
-@ns:
-  clc
-  adc rach
-  sta rach
-  tya
-  ldx rstl
-  ; centro = 128 + carril(tramo) - XS(tramo), en 16 bits
-  lsr a
-  sta rt0
-  ldy r_lane,x
-  lda r_lan_lo,y
-  sta sptr
-  lda r_lan_hi,y
-  sta sptr+1
-  ldy rt0
-  lda (sptr),y
-  ldx #0
-  cmp #$80
-  bcc @p1
-  dex
-@p1:
-  clc
-  adc #128
-  sta tmp0
-  txa
-  adc #0
-  sta tmp3
-  ldx #0
-  lda XS,y
-  bpl @p2
-  dex
-@p2:
-  stx racl
-  lda tmp0
-  sec
-  sbc XS,y
-  sta tmp0
-  lda tmp3
-  sbc racl
-  bne @x                   ; fuera de la pantalla
-  lda tmp0
-  cmp #12
-  bcc @x
-  cmp #244
-  bcs @x
-  ldy rach
-  sec
-  sbc r_szc,y              ; mitad del ancho
-  sta tmp0
-  sta rt0
-  lda rsth
-  clc
-  adc #127
-  sec
-  sbc r_szh,y
-  sta tmp1
-  ldx rstl
-  lda r_k,x
-  tax
-  lda r_opal-1,x
-  sta tmp3
-  lda r_objb,y
-  sta tmp2
-  ldx r_szr,y
-  stx racl
+  ld a,(ix+0)
+  ld hl,r_kcls-1
+  rst $08
+  add a,c
+  ld c,a
+  ld a,(ix+0)
+  cp RK_RIVAL+1            ; el parlante salta con el golpe
+  jr nz,@ns
+  ld a,(r_beat)
+  add a,c
+  ld c,a
+@ns:                       ; C = clase + tamano
+  ; centro = 128 + carril(tramo) + desplazamiento(tramo), en 16 bits
+  ld a,(ix+RLANE)
+  ld hl,r_lan
+  rst $10
+  ld a,b
+  srl a
+  rst $08
+  ld e,a
+  rla
+  sbc a,a
+  ld d,a
+  ld a,(rshow)
+  xor 1
+  ld h,a
+  ld a,b
+  and $FE
+  ld l,a
+  ld a,(hl)
+  ld l,a
+  rla
+  sbc a,a
+  ld h,a
+  add hl,de
+  ld de,128
+  add hl,de
+  ld a,h
+  or a
+  ret nz                   ; fuera de la pantalla
+  ld a,l
+  cp 12
+  ret c
+  cp 244
+  ret nc
+  ld e,a
+  ld a,c
+  ld hl,r_szc
+  rst $08
+  ld d,a
+  ld a,e
+  sub d                    ; mitad del ancho
+  ld e,a
+  ld a,c
+  ld hl,r_szh
+  rst $08
+  ld d,a
+  ld a,b
+  add a,R_TOP-1
+  sub d
+  ld d,a
+  ld a,c
+  ld hl,r_szr
+  rst $08
+  ld b,a                   ; B = filas
+  ld a,c
+  ld hl,r_szw
+  rst $08
+  ld l,a                   ; L = columnas
+  push hl
+  ld a,c
+  ld hl,r_objb
+  rst $08
+  pop hl
+  ld c,a                   ; C = tile
+
+; bloque de B filas por L columnas desde el tile C, en E,D
+spr_block:
+  dec d
 @row:
-  ldy rach
-  lda r_szw,y
-  tay
-  ldx oamx
+  push bc
+  push de
+  ld b,l                   ; B = columnas
+  ld a,(oamn)
+  ld h,a
+  add a,l
+  cp 65
+  jr nc,@full
+  ld (oamn),a
+  push hl
+  ld l,h
+  ld h,hi(SATY)
+  ld a,b
+@y:
+  ld (hl),d
+  inc l
+  djnz @y
+  ld b,a
+  ld a,l
+  sub b
+  add a,a
+  or $80
+  ld l,a
 @cl:
-  lda tmp1
-  sta OAM,x
-  lda tmp2
-  sta OAM+1,x
-  inc tmp2
-  lda tmp3
-  sta OAM+2,x
-  lda tmp0
-  sta OAM+3,x
-  clc
-  adc #8
-  sta tmp0
-  inx
-  inx
-  inx
-  inx
-  dey
-  bne @cl
-  stx oamx
-  lda rt0
-  sta tmp0
-  lda tmp1
-  clc
-  adc #8
-  sta tmp1
-  dec racl
-  bne @row
-@x:
-  rts
+  ld (hl),e
+  inc l
+  ld (hl),c
+  inc l
+  inc c
+  ld a,e
+  add a,8
+  ld e,a
+  djnz @cl
+  pop hl
+  ld a,c
+  pop de
+  pop bc
+  ld c,a
+  ld a,d
+  add a,8
+  ld d,a
+  djnz @row
+  ret
+@full:
+  pop de
+  pop bc
+  ret
 
 ; ------------------------------------------------------------
 ; Texto del menu y del resultado
 b_gmenu:
-  ldy #0
-  lda dscan
-  cmp #7
-  beq @t
-  iny
-  cmp #10
-  beq @t
-  iny
-  cmp #11
-  beq @t
-  iny
-  cmp #14
-  beq @t
-  iny
-  cmp #15
-  beq @t
-  rts
+  ld c,a
+  ld hl,gm_row
+  ld b,5
+@f:
+  ld a,(hl)
+  inc hl
+  cp c
+  jr z,@t
+  inc hl
+  djnz @f
+  ret
 @t:
-  lda gm_col,y
-  sta col
-  lda #<t_gmenu
-  sta sptr
-  lda #>t_gmenu
-  sta sptr+1
-  jsr skipstr
-  lda #5
-  jsr at_x
-  jmp puts
+  ld a,(hl)
+  ld (col),a
+  ld a,5
+  sub b
+  ld de,t_gmenu
+  call skipstr
+  ld a,5
+  call at_x
+  jp puts
 
 b_result:
-  lda #<t_result
-  sta sptr
-  lda #>t_result
-  sta sptr+1
-  lda dscan
-  cmp #8
-  beq @over
-  cmp #11
-  beq @score
-  cmp #13
-  beq @best
-  cmp #15
-  beq @stage
-  cmp #18
-  beq @rec
-@x:
-  rts
+  ld de,t_result
+  sub 5
+  ret c
+  jr z,@over
+  sub 3
+  jr z,@score
+  sub 2
+  jr z,@best
+  sub 2
+  jr z,@stage
+  sub 3
+  ret nz
+  ld a,(r_new)
+  or a
+  ret z
+  ld a,RED
+  ld (col),a
+  ld a,4
+  call skipstr
+  ld a,10
+  call at_x
+  jp puts
 @over:
-  lda #RED
-  sta col
-  lda #11
-  jsr at_x
-  jmp puts
+  ld a,RED
+  ld (col),a
+  ld a,11
+  call at_x
+  jp puts
 @score:
-  ldy #1
-  jsr @lab
-  lda r_sclo
-  sta tmp1
-  lda r_schi
-  sta tmp2
-  jmp putscore
+  ld a,1
+  call @lab
+  ld de,(r_sclo)
+  jp putscore
 @best:
-  ldy #2
-  jsr @lab
-  lda r_best
-  sta tmp1
-  lda r_best+1
-  sta tmp2
-  jmp putscore
+  ld a,2
+  call @lab
+  ld de,(r_best)
+  jp putscore
 @stage:
-  ldy #3
-  jsr @lab
-  lda r_stage
-  jmp putdec
-@rec:
-  lda r_new
-  beq @x
-  lda #RED
-  sta col
-  ldy #4
-  jsr skipstr
-  lda #10
-  jsr at_x
-  jmp puts
+  ld a,3
+  call @lab
+  ld a,(r_stage)
+  jp putdec
 @lab:
-  jsr skipstr
-  lda #8
-  jsr at_x
-  jmp puts
+  call skipstr
+  ld a,8
+  call at_x
+  jp puts
 
 s_gmenu:
-  lda cury+5
-  asl a
-  asl a
-  asl a
-  asl a
-  asl a
-  clc
-  adc #80
-  sta tmp1
-  lda #24
-  sta tmp0
-  lda #1
-  sta tmp3
-  lda #5
-  sta tmp2
-  jmp spr
+  ld a,(cury+5)
+  rrca
+  rrca
+  rrca                     ; * 32
+  add a,56
+  ld d,a
+  ld e,24
+  ld c,5
+  jp spr
 
 ; ------------------------------------------------------------
-race_pal:                  ; el primer escenario y los sprites
-  .byte $1A,$21,$1C,$30, $1A,$00,$30,$16, $1A,$00,$30,$16, $1A,$00,$30,$16
-  .byte $1A,$0F,$16,$30, $1A,$17,$28,$30, $1A,$0A,$2A,$30, $1A,$05,$16,$30
-pal_sets:                  ; 0 texto, 1 dia, 2 atardecer, 3 noche
-  .byte $0F,$00,$16,$30, $0F,$00,$2A,$30, $0F,$00,$28,$30, $0F,$00,$16,$30
-  .byte $1A,$21,$1C,$30, $1A,$00,$30,$16, $1A,$00,$30,$16, $1A,$00,$30,$16
-  .byte $17,$27,$06,$37, $17,$00,$30,$16, $17,$00,$30,$16, $17,$00,$30,$16
-  .byte $0B,$02,$0F,$31, $0B,$00,$30,$16, $0B,$00,$30,$16, $0B,$00,$30,$16
 r_bonus:   .byte 42, 40, 38, 37, 36, 35, 34
 r_gaps:    .byte 7, 6, 5, 5, 4, 4, 3, 3
 r_kinds:   .byte 1,2,1,2,1,2,1,2,1,2,1,2,1,2,3,3
 r_lanes:   .byte 0,1,2,3,4,1,2,3
 r_lanecar: .byte $D2, $E9, 0, 23, 46, 0, 0       ; posicion lateral de cada carril junto al auto
-r_opal:    .byte 2, 3, 1, 2, 1, 0, 2
-r_kcls:    .byte 0, 0, 0, 4, 8, 12, 8
+r_kcls:    .byte 0, 4, 8, 12, 16, 20, 28         ; verde, vino, oro, arbol, auto, parlante, auto verde
 r_rsp:     .byte 44, 36, 40           ; el auto va a 63
 r_rkind:   .byte 5, 6, 7, 6
 r_szy:     .byte 14, 34, 62, 255
-gm_col:    .byte GRAY, WHITE, GRAY, WHITE, GRAY
+gm_row:    .byte 4,GRAY, 7,WHITE, 8,GRAY, 11,WHITE, 12,GRAY
 t_gmenu:   .byte "CHOOSE A GAME",0,"BOTTLE SHOOTER",0,"SHOOT TO THE BEAT",0
            .byte "BOTTLE RACER",0,"DODGE THE BOTTLES",0
 t_result:  .byte "TIME UP",0,"SCORE  ",0,"BEST   ",0,"STAGE  ",0,"NEW RECORD!",0

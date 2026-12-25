@@ -1,17 +1,12 @@
 ; ============================================================
 ;  Pestana MIX: volumen, mute, solo y vumetro de cada pista
-;  s_mix guarda atenuacion (0 = maximo): las canciones viejas, con ceros, suenan igual
+;  s_mix guarda atenuacion (0 = maximo). En el PSG todas las pistas tienen volumen
+;  Cada tile junta un segmento del vumetro y un tramo del riel de volumen
 ; ============================================================
-VU_OFF = 205
-VU_ON = 206
-VU_PK = 207
-F_LINE = 208
-F_KNOB = 209
-VQ = 5                     ; vumetros que entran en un vblank
-VBUF = $0700
+VQ = 6                     ; vumetros que entran en un vblank
 VU_COL = 10
 
-.bss
+.ram
 vin:       .res 11         ; nivel que suena ahora (0-15)
 vu:        .res 11         ; nivel mostrado (0-16)
 vpk:       .res 11         ; pico (0-16)
@@ -19,394 +14,292 @@ vph:       .res 11         ; cuadros de retencion del pico
 vdirty:    .res 11
 vscan:     .res 1
 vq_n:      .res 1
-vq_hi:     .res 5
-vq_lo:     .res 5
+vq:        .res 12         ; direcciones en la tabla de nombres
 .code
 
 u_mix:
-  lda #0
-  sta tmp0
-  lda #10
-  sta tmp1
-  lda new
-  and #B_U+B_D
-  beq @a
-  jsr move
+  ld a,(new)
+  and B_U+B_D
+  jr z,@a
+  ld bc,0*256+10
+  call move
 @a:
-  lda new
-  bpl @vol
-  lda pad
-  and #B_B
-  bne @solo
-  jmp toggle_mute
-@solo:
-  ; silencia todo menos esta pista; si ya estaba asi, devuelve todas
-  lda #$FF
-  sta tmp0
-  lda #7
-  sta tmp1
-  lda cury+6
-  cmp #8
-  bcs @sm
-  tax
-  lda bits,x
-  eor #$FF
-  sta tmp0
-  jmp @sc
-@sm:
-  sbc #8
-  tax
-  lda bits,x
-  eor #7
-  sta tmp1
-@sc:
-  lda tmp0
-  cmp mute_d
-  bne @ss
-  lda tmp1
-  cmp mute_m
-  bne @ss
-  lda #0
-  sta tmp0
-  sta tmp1
-@ss:
-  lda tmp0
-  sta mute_d
-  lda tmp1
-  sta mute_m
-  jmp all_dirty
-@vol:
-  ldx cury+6
-  lda fixed,x              ; triangle y DMC no tienen control de volumen
-  bne @x
-  lda new
-  and #B_R
-  beq @1
-  lda s_mix,x
-  beq @1
-  dec s_mix,x
+  ld a,(new)
+  rla
+  jp c,toggle_mute
+  ld a,(cury+6)
+  ld c,a
+  ld hl,s_mix
+  rst $08
+  ld b,a
+  ld a,(new)
+  rra                      ; derecha
+  jr nc,@1
+  dec b
+  jp m,@2
+  dec (hl)
 @1:
-  lda new
-  and #B_L
-  beq @2
-  lda s_mix,x
-  cmp #15
-  bcs @2
-  inc s_mix,x
+  ld a,(new)
+  and B_L
+  jr z,@2
+  ld a,(hl)
+  cp 15
+  jr nc,@2
+  inc (hl)
 @2:
-  ldy lane_y,x
-  lda #1
-  sta dirty,y
-  sta dirty+1,y
-@x:
-  rts
+  ld a,c
+  add a,a
+  ld hl,dirty+2
+  rst $08
+  ld (hl),1
+  ret
+
+; silencia todo menos esta pista; si ya estaba asi, devuelve todas
+mix_solo:
+  ld de,$FF07              ; D = bateria, E = melodia
+  ld a,(cury+6)
+  cp 8
+  jr nc,@sm
+  ld hl,bits
+  rst $08
+  cpl
+  ld d,a
+  jr @sc
+@sm:
+  sub 8
+  ld hl,bits
+  rst $08
+  xor 7
+  ld e,a
+@sc:
+  ld a,(mute_d)
+  cp d
+  jr nz,@ss
+  ld a,(mute_m)
+  cp e
+  jr nz,@ss
+  ld de,0
+@ss:
+  ld a,d
+  ld (mute_d),a
+  ld a,e
+  ld (mute_m),a
+  jp all_dirty
 
 ; ------------------------------------------------------------
 b_mix:
-  lda dscan
-  ldy #10
-@f:
-  cmp lane_y,y
-  beq @top
-  dey
-  bpl @f
-  sec
-  sbc #1
-  ldy #10
-@g:
-  cmp lane_y,y
-  beq @bot
-  dey
-  bpl @g
-  rts
-@bot:
-  ; fader
-  lda fixed,y
-  bne @x
-  sty tmp2
-  lda #VU_COL
-  jsr at_x
-  ldy #16
-  lda #F_LINE
-@fl:
-  jsr putt
-  dey
-  bne @fl
-  ldy tmp2
-  lda s_mix,y
-  eor #15
-  clc
-  adc #VU_COL
-  jsr at_x
-  lda #F_KNOB
-  jmp putt
-@x:
-  rts
-@top:
-  sty tmp1
-  tya
-  jsr is_muted
-  beq @w
-  lda #GRAY
-@w:
-  sta col
-  lda #2
-  jsr at_x
-  lda tmp1
-  asl a
-  asl a
-  tay
-  lda #4
-  sta tmp3
-@nm:
-  lda lane_names,y
-  jsr putc
-  iny
-  dec tmp3
-  bne @nm
-  ; volumen
-  inx
-  ldy tmp1
-  lda fixed,y
-  bne @fix
-  lda s_mix,y
-  eor #15
-  jsr puthex
-  jmp @mt
-@fix:
-  lda #GRAY
-  sta col
-  lda #'-'
-  jsr putc
-@mt:
-  lda tmp1
-  jsr is_muted
-  beq @vu
-  lda #RED
-  sta col
-  lda #27
-  jsr at_x
-  lda #<t_mute
-  sta sptr
-  lda #>t_mute
-  sta sptr+1
-  jsr puts
-@vu:
-  lda #VU_COL
-  jsr at_x
-  stx ptr
-  lda #>LBUF
-  sta ptr+1
-  ldx tmp1
-; 16 segmentos del vumetro X en (ptr)
+  sub 2
+  ret c
+  srl a
+  ret c
+  cp 11
+  ret nc
+  ld (tmp1),a
+  call lane_label
+  xor a
+  ld (col),a
+  ld a,(tmp1)
+  ld c,a
+  ld hl,s_mix
+  rst $08
+  xor 15
+  ld b,a
+  ld a,7
+  call at_x
+  ld a,b
+  call puthex
+  ld a,VU_COL
+  call at_x
+; 16 segmentos del vumetro C en HL
 vu_put:
-  ldy #0
+  push hl
+  ld a,c
+  ld hl,s_mix
+  rst $08
+  xor 15
+  ld d,a                   ; D = columna de la perilla
+  ld a,c
+  ld hl,vu
+  rst $08
+  ld e,a                   ; E = nivel
+  ld a,c
+  ld hl,vpk
+  rst $08
+  dec a
+  ld c,a                   ; C = columna del pico
+  pop hl
+  ld b,0
 @l:
-  tya
-  cmp vu,x
-  lda #VU_ON
-  bcc @st
-  iny
-  tya
-  dey
-  cmp vpk,x
-  bne @off
-  lda #VU_PK
-  bne @st
+  ld a,b
+  cp e
+  ld a,VU_OFF
+  jr nc,@off
+  ld a,b                   ; 10 verdes, 4 amarillos, 2 rojos
+  cp 10
+  ld a,VU_OFF+1
+  jr c,@st
+  ld a,b
+  cp 14
+  ld a,VU_OFF+2
+  jr c,@st
+  inc a
+  jr @st
 @off:
-  lda #VU_OFF
+  ld a,b
+  cp c
+  ld a,VU_OFF
+  jr nz,@st
+  ld a,VU_OFF+4
 @st:
-  sta (ptr),y
-  iny
-  cpy #16
-  bne @l
-  rts
-
-; Atributos de color (filas 30 y 31 de la tabla de nombres)
-b_attr:
-  ldx scr
-  cpx #6
-  beq @mix
-  rts                      ; la linea ya esta en cero: paleta 0
-@mix:
-  sec
-  sbc #30
-  asl a
-  asl a
-  asl a
-  asl a
-  asl a
-  tay
-  jsr line_x
-@l:
-  lda mix_attr,y
-  sta LBUF,x
-  inx
-  iny
-  tya
-  and #31
-  bne @l
-  rts
+  ld (hl),a
+  ld a,b
+  cp d
+  jr nz,@nk
+  ld a,(hl)
+  add a,5
+  ld (hl),a
+@nk:
+  inc hl
+  inc b
+  bit 4,b
+  jr z,@l
+  ret
 
 ; ------------------------------------------------------------
 ; Balistica y cola de dibujo, una vez por cuadro
 vu_frame:
-  lda scr
-  cmp #6
-  beq @go
-  rts
-@go:
-  lda #0
-  ldx #10
+  ld a,(scr)
+  cp 6
+  ret nz
+  ld hl,vin
+  ld b,11
+  xor a
 @c:
-  sta vin,x
-  dex
-  bpl @c
-  lda n_on
-  beq @nt
-  ldx n_lane
-  lda n_vol
-  sta vin,x
+  ld (hl),a
+  inc hl
+  djnz @c
+  ld a,(n_on)
+  or a
+  jr z,@nt
+  ld a,(n_lane)
+  ld hl,vin
+  rst $08
+  ld a,(n_vol)
+  ld (hl),a
 @nt:
-  lda t_on
-  beq @bass
-  ldx t_lane
-  lda #13
-  sta vin,x
-  bne @dmc                 ; la bateria le quita el triangle al bajo
+  ld a,(t_on)
+  or a
+  jr z,@bass
+  ld a,(t_lane)
+  ld hl,vin
+  rst $08
+  ld b,a
+  ld a,(t_vol)
+  cp b
+  jr c,@syn
+  ld (hl),a
+  jr @syn                  ; la bateria le quita el tono 3 al bajo
 @bass:
-  lda v_vol
-  beq @dmc
-  lda #13
-  sta vin+8
-@dmc:
-  lda dmc_t
-  beq @syn
-  lda #15
-  sta vin+7
+  ld a,(V0+VOL)
+  ld (vin+8),a
 @syn:
-  lda v_vol+1
-  sta vin+9
-  lda v_vol+2
-  sta vin+10
-  ldx #10
+  ld a,(V1+VOL)
+  ld (vin+9),a
+  ld a,(V2+VOL)
+  ld (vin+10),a
+  ld ix,vin
+  ld b,11
 @l:
-  lda vin,x
-  beq @z
-  clc
-  adc #1
+  ld a,(ix+0)
+  or a
+  jr z,@z
+  inc a
 @z:
-  cmp vu,x
-  beq @pk
-  bcc @fall
-  sta vu,x
-  bcs @ch
+  cp (ix+11)               ; vu
+  jr z,@pk
+  jr c,@fall
+  ld (ix+11),a
+  jr @ch
 @fall:
-  lda frame
-  lsr a
-  bcs @pk
-  dec vu,x
+  ld a,(frame)
+  rra
+  jr c,@pk
+  dec (ix+11)
 @ch:
-  lda #1
-  sta vdirty,x
+  ld (ix+44),1             ; vdirty
 @pk:
-  lda vu,x
-  cmp vpk,x
-  bcc @hold
-  sta vpk,x
-  lda #30
-  sta vph,x
-  bne @n
+  ld a,(ix+11)
+  cp (ix+22)               ; vpk
+  jr c,@hold
+  ld (ix+22),a
+  ld (ix+33),30            ; vph
+  jr @n
 @hold:
-  lda vph,x
-  beq @drop
-  dec vph,x
-  bne @n
+  ld a,(ix+33)
+  or a
+  jr z,@drop
+  dec (ix+33)
+  jr @n
 @drop:
-  lda #4                   ; despues de la retencion baja un segmento cada 4 cuadros
-  sta vph,x
-  dec vpk,x
-  lda #1
-  sta vdirty,x
+  ld (ix+33),4             ; despues de la retencion baja un segmento cada 4 cuadros
+  dec (ix+22)
+  ld (ix+44),1
 @n:
-  dex
-  bpl @l
+  inc ix
+  djnz @l
   ; si este cuadro ya lleva lineas de texto, los vumetros esperan
-  lda lb_hi
-  ora lb_hi+1
-  bne @x
-  sta tmp2                 ; cantidad en cola
-  sta ptr
-  lda #>VBUF
-  sta ptr+1
-  lda #11
-  sta tmp3
+  ld a,(lb0+1)
+  ld hl,lb1+1
+  or (hl)
+  ret nz
+  ld ix,vq
+  ld iy,VBUF
+  ld b,11
 @q:
-  ldx vscan
-  dex
-  bpl @s
-  ldx #10
+  ld hl,vscan
+  dec (hl)
+  jp p,@s
+  ld (hl),10
 @s:
-  stx vscan
-  lda vdirty,x
-  beq @nq
-  lda #0
-  sta vdirty,x
-  ldy tmp2
-  lda lane_y,x
-  lsr a
-  lsr a
-  lsr a
-  ora #$20
-  sta vq_hi,y
-  lda lane_y,x
-  asl a
-  asl a
-  asl a
-  asl a
-  asl a
-  ora #VU_COL
-  sta vq_lo,y
-  jsr vu_put
-  lda ptr
-  clc
-  adc #16
-  sta ptr
-  inc tmp2
-  lda tmp2
-  cmp #VQ
-  bcs @done
+  ld a,(hl)
+  ld c,a
+  ld hl,vdirty
+  rst $08
+  or a
+  jr z,@nq
+  ld (hl),0
+  push bc
+  ld a,c
+  add a,a
+  add a,2
+  call row_addr
+  ld a,l
+  add a,VU_COL*2
+  ld (ix+0),a
+  ld (ix+1),h
+  inc ix
+  inc ix
+  push iy
+  pop hl
+  call vu_put
+  push hl
+  pop iy
+  pop bc
+  ld hl,vq_n
+  inc (hl)
+  ld a,(hl)
+  cp VQ
+  ret nc
 @nq:
-  dec tmp3
-  bne @q
-@done:
-  lda tmp2
-  sta vq_n
-@x:
-  rts
+  djnz @q
+  ret
 
-spr_mix:
-  ldx cury+6
-  lda lane_y,x
-  asl a
-  asl a
-  asl a
-  sta tmp1
-  lda #6
-  sta tmp0
-  lda #1
-  sta tmp3
-  lda #5
-  sta tmp2
-  jmp spr
-
-fixed:     .byte 1,0,0,0,0,1,0,1,1,0,0
-; columnas 10-19 verde (paleta 1), 20-23 amarillo (2), 24-25 rojo (0), filas 4 a 27
-mix_attr:  .byte 0,0,0,0,0,0,0,0
-           .byte 0,0,$44,$55,$55,$AA,0,0, 0,0,$44,$55,$55,$AA,0,0, 0,0,$44,$55,$55,$AA,0,0
-           .byte 0,0,$44,$55,$55,$AA,0,0, 0,0,$44,$55,$55,$AA,0,0, 0,0,$44,$55,$55,$AA,0,0
-           .byte 0,0,0,0,0,0,0,0
-; orden de las pestanas: SEQ TRK SYN MIX SONG DEMO GAME
-tab_ord:   .byte 0,1,2,6,3,4,5
-tab_next:  .byte 1,2,6,4,5,0,3
-tab_prev:  .byte 5,0,1,6,3,4,2
+s_mixer:
+  ld a,(cury+6)
+  add a,a
+  call times8
+  add a,16
+  ld d,a
+  ld e,6
+  ld c,5
+  jp spr

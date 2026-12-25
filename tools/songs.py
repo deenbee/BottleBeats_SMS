@@ -5,6 +5,7 @@ Melodia: 16 celdas separadas por espacios:
     .            vacio          =            nota OFF
     C3:1         nota:instrumento             C3:1/A37   con efecto (letra + 2 hex)
 Instrumento: ATTACK DECAY SUST VOLUME DUTY SWEEP VIBRATO DETUNE
+Son los mismos datos de la version NES: build.py convierte DUTY (y el efecto D) en ondas del PSG y quita SWEEP.
 """
 LANES = ["KICK", "SNAR", "HATC", "HATO", "CLAP", "TOM", "PERC", "SMPL"]
 

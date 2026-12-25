@@ -1,96 +1,75 @@
-<h1 align="center">Bottle Beats NES</h1>
+<h1 align="center">Bottle Beats SMS</h1>
 
 <p align="center">
-  A step sequencer and tracker that runs on the NES. Every sound comes from the original 2A03 chip.<br>
-  Based on <a href="https://github.com/deenbee/BottleBeats">Bottle Beats mini</a>, the PC groovebox.
+  A step sequencer and tracker that runs on the Sega Master System. Every sound comes from the console's own PSG chip.<br>
+  Port of <a href="https://github.com/deenbee/BottleBeats_Nes">Bottle Beats NES</a>, based on <a href="https://github.com/deenbee/BottleBeats">Bottle Beats mini</a>.
 </p>
 
 <p align="center">
-  <a href="https://github.com/deenbee/BottleBeats_Nes/raw/main/build/bottlebeats.nes"><b>⬇ Download the ROM</b></a> ·
+  <a href="https://github.com/deenbee/BottleBeats_SMS/raw/main/build/bottlebeats.sms"><b>⬇ Download the ROM</b></a> ·
   <a href="#español">Español</a>
 </p>
 
-<p align="center"><img src="docs/screenshots/seq.png" alt="SEQ tab with the Drum n Bass demo" width="512"></p>
+<p align="center"><img src="docs/screenshots/seq.png" alt="SEQ tab" width="512"></p>
 
 | | |
 | :---: | :---: |
 | <img src="docs/screenshots/note.png" width="384"><br>**TRK**: tracker view | <img src="docs/screenshots/syn.png" width="384"><br>**SYN**: 8 instruments |
-| <img src="docs/screenshots/song.png" width="384"><br>**SONG**: tempo, swing and pattern order | <img src="docs/screenshots/demo.png" width="384"><br>**DEMO**: built-in songs and controls |
-| <img src="docs/screenshots/game.png" width="384"><br>**GAME**: Bottle Shooter, bottles fall to the beat | <img src="docs/screenshots/mix.png" width="384"><br>**MIX**: volume, mute, solo and VU meters |
-| <img src="docs/screenshots/racer.png" width="384"><br>**GAME**: Bottle Racer, dodge bottles and pass rivals | |
+| <img src="docs/screenshots/song.png" width="384"><br>**SONG**: tempo, swing, copy/paste and pattern order | <img src="docs/screenshots/demo.png" width="384"><br>**DEMO**: built-in songs and controls |
+| <img src="docs/screenshots/game.png" width="384"><br>**GAME**: Bottle Shooter | <img src="docs/screenshots/mix.png" width="384"><br>**MIX**: volume, mute, solo and VU meters |
+| <img src="docs/screenshots/racer.png" width="384"><br>**GAME**: Bottle Racer | <img src="docs/screenshots/racer2.png" width="384"><br>Three landscapes |
 
 ## Features
 
 - 8 drum rows with accents, a bass and two synths, on a 16-step grid
-- 32 patterns, each 1 to 16 steps long, and songs of up to 128 positions
-- 8 editable instruments and 8 effects per step
-- 40 to 250 BPM, with swing
-- Mixer with volume, mute, solo and a VU meter with peak hold for each track
-- Live use: mute tracks and queue patterns while playing
-- The song is saved automatically in battery-backed RAM (one song at a time)
-- Eight demos: Techno (130 BPM), Drum n Bass (174), Bottle Quest (150), Midnight Glass (112),
-  Acid Bottle (138), Glass House (124), Cumbia 8 Bit (98) and Boss Breaker (168)
-- Two games driven by your own song: Bottle Shooter and Bottle Racer
+- 32 patterns of 1 to 16 steps, and songs of up to 128 positions
+- 8 editable instruments and 8 effects per step, 40 to 250 BPM, with swing
+- Mixer with volume, mute, solo and VU meter for all 11 tracks
+- The song is saved automatically in battery-backed cartridge RAM (one song at a time)
+- Eight demos and two games driven by your own song
+- Detects 60 Hz and 50 Hz consoles and corrects tempo and tuning
 
 ## Running it
 
-Open `build/bottlebeats.nes` in an emulator. It is tested in Mesen 2 and starts and plays in FCEUX 2.6.6.
-It has **not been tested on a real console yet**.
-
-At power-on the ROM measures the console and adjusts itself. The SONG tab shows the result next to the BPM.
-
-| Console | Tempo | Tuning |
-|---|---|---|
-| NTSC, 60 Hz | Correct | Correct |
-| 50 Hz clones (Dendy, PAL-N Family) | Correct | Within about 15 cents |
-| European PAL, 50 Hz | Correct | Notes correct, drums slightly lower |
-
-At 50 Hz, envelopes, effects and both games run about 17% slower, including the clock in Bottle Racer.
-
-ROM format: mapper 1 (MMC1), 32 KB PRG, 16 KB CHR, 8 KB battery-backed RAM.
-The tests power on with random memory and mapper state, as a console would.
+ROM: `build/bottlebeats.sms` (128 KB, Sega mapper, cartridge RAM). Tested in [Mesen 2](https://www.mesen.ca/).
+It has not been tested on a real console yet.
 
 ## Controls
 
+The pad has two buttons, so holding **1** and then pressing **2** replaces Select and Start.
+
 | Button | Action |
 |---|---|
-| Start | Play / stop. Plays the song in SONG, MIX and GAME, loops the pattern elsewhere |
-| Select + left / right | Change tab |
-| Select + up / down | Change pattern (A1 to D8). While looping, it starts when the current one ends |
-| Select + A | Mute the track |
-| Select + B, Select + Start | Copy and paste the pattern |
+| Hold 1, press 2, release | Play / stop (also the PAUSE button). Plays the song in SONG, MIX and GAME, loops the pattern elsewhere |
+| Hold 1, hold 2, left / right | Change tab |
+| Hold 1, hold 2, up / down | Change pattern (A1 to D8) |
+| Tap 1 | SEQ and TRK: mute the track. MIX: solo. Shooter and results: menu |
 
-| Tab | A | B + D-pad |
+| Tab | 2 | Hold 1 + D-pad |
 |---|---|---|
 | SEQ | Add or remove the step | Drums: accent. Melody: note (up/down) and octave (left/right) |
 | TRK | Note, OFF, empty | Change note, instrument, effect or parameter |
 | SYN | Listen to the instrument | Change the value |
-| MIX | Mute. B + A: solo. Left / right: volume | |
-| SONG | End the song at that position | Change the value (left/right: by 8) |
+| MIX | Mute. Left / right: volume | |
+| SONG | COPY, PASTE, or end the song at that position | Change the value (left/right: by 8) |
 | DEMO | Load (asks to confirm). **Replaces the song in memory** | |
-| GAME | Choose a game. Shooter: shoot, hold to fire on every 8th note. Racer: accelerate | Back to the menu. Racer: brake |
+| GAME | Shooter: shoot (hold: every 8th note). Racer: accelerate | Racer: 1 brakes, down + 1 leaves |
 
-## Tracks
+## Sound
 
-| Row | NES channel |
+| Row | PSG channel |
 |---|---|
-| KICK, TOM | Triangle with a pitch drop (the kick adds a noise click) |
-| SNAR | Noise plus a short triangle hit |
+| SYN1, SYN2 | Tone 1 and tone 2 |
+| BASS | Tone 3, or deep bass on the noise channel |
+| KICK, TOM, SNAR, SMPL | Tone 3 with a pitch drop, plus noise |
 | HATC, HATO, CLAP, PERC | Noise |
-| SMPL | DMC: kick without accent, snare with accent |
-| BASS | Triangle |
-| SYN1, SYN2 | Pulse 1 and Pulse 2 |
 
-When several rows share a channel, one wins. Noise: snare, clap, perc, open hat, closed hat, kick.
-Triangle: kick, snare, tom, then bass.
-
-## Mixer
-
-The meters show the level each track really gets from the chip: if the snare takes the noise channel, the hat does not light up.
-KICK, TOM, SMPL and BASS have no volume setting (shown as `-`), because the triangle and DMC channels do not have one.
-They can be muted. The volumes are saved with the song.
-
-## Effects (TRK tab)
+- **Deep bass.** PSG tones stop at 109 Hz. Lower bass notes use periodic noise clocked by tone 3, which reaches the real pitch.
+  When a drum needs the noise channel, the bass moves up to the square wave for those frames.
+- **Synth notes below 109 Hz** sound an octave higher.
+- **WAVE** replaces the NES duty cycle, because the PSG only makes square waves: 0 square, 1 pluck (attack an octave up),
+  2 buzz (fast tremolo), 3 octave (alternates with the octave above). For the bass, 0 allows the deep mode and 1 to 3 stay square.
+- **SMPL** is a longer, harder kick, or a snare when accented. There is no sample playback.
 
 | | Effect | Parameter XY |
 |---|---|---|
@@ -99,58 +78,32 @@ They can be muted. The volumes are saved with the song.
 | V | Vibrato | X speed, Y depth |
 | R | Retrigger | Frames |
 | P | Probability of playing | Y from 0 to F |
-| D | Duty (timbre) of the step | Y from 0 to 3 |
+| W | Wave of the step | Y from 0 to 3 |
 | N | Random note, minor pentatonic | Y range from 0 to 7 |
 | C | Cut the note | Frames |
 
-## Bottle Shooter
+## Games
 
-Pick it in the GAME tab and press Start: the sounds of the song drop the bottles. Move with left and right.
+**Bottle Shooter:** the sounds of the song drop the bottles. Green 10, wine 20, potion 30 (triple shot), ice 20 (slow motion),
+jug 50 (3 hits), gold 100. Do not shoot the bomb. Five hits in a row raise the multiplier, up to x8.
 
-| Bottle | Points | |
-|---|---|---|
-| Classic (green) | 10 | |
-| Wine (red) | 20 | Slow |
-| Potion (pink) | 30 | Triple shot for 5 seconds |
-| Ice (blue) | 20 | Slows every bottle for 4 seconds |
-| Jug (brown) | 50 | Needs 3 hits |
-| Gold | 100 | Rare and fast |
-| Bomb (white face) | 0 | Shooting it costs one of your 3 lives: let it fall |
-
-Every 5 hits in a row raise the multiplier, up to x8. A good bottle that reaches the floor breaks the combo.
-Bottles fall faster on each of the 10 levels. The best score is saved, and loading a demo does not erase it.
-
-## Bottle Racer
-
-A race in perspective, in the style of the 16-bit classics. Pick it in the GAME tab: the song starts and its sounds bring the bottles.
-
-- **Drive:** A accelerates, B brakes, left and right steer. Curves push the car outwards and the grass slows it down.
-- **Bottles:** dodging one gives 10 points. Hitting one costs most of your speed.
-- **Rivals:** yellow and green cars, and speakers on wheels that jump to the beat. Passing one gives 50 points; bumping into it slows you down.
-- **Gold bottle:** 100 points and 2.5 seconds of turbo.
-- **Checkpoints:** 500 points, more time and a new landscape. Each stage has tighter curves and more bottles.
-- **Finish:** the race ends when the clock reaches zero. The best score is saved.
-- **Start** pauses the music. **Select + left / right** leaves the race.
-
-During the race the SMPL track plays on noise and triangle, because sample playback would disturb the road drawing.
+**Bottle Racer:** dodge bottles (10), pass rivals (50), catch gold bottles (100 and turbo) and reach the checkpoints for more time.
 
 ## Building
 
-Requires Python 3. The assembler is included.
+Requires Python 3. The Z80 assembler is included.
 
 ```
 pip install -r requirements.txt
 python tools/build.py
 ```
 
-- `src/main.asm`: interface. `src/audio.asm`: sound engine. `src/game.asm`: Bottle Shooter. `src/race.asm`: Bottle Racer. `src/mixer.asm`: mixer. `src/data.asm`: text and tables
-- `tools/songs.py`: the demos, as editable text
-- `tools/asm6502.py`: assembler. `tools/mkchr.py`, `tools/mkrace.py`: graphics
+- `src/main.asm`: interface and video. `src/audio.asm`: sound engine. `src/mixer.asm`, `src/game.asm`, `src/race.asm`, `src/data.asm`
+- `tools/songs.py`: the demos, as editable text. `tools/asmz80.py`: assembler. `tools/mkchr.py`, `tools/mkrace.py`: graphics
 
 ## Tests
 
 Build first. The tests need Windows and `Mesen.exe` in this folder, or its path in the `MESEN` variable.
-They use a temporary copy and leave your settings alone.
 
 ```
 python tests/test_ui.py
@@ -163,13 +116,7 @@ python tests/test_race.py carga
 python tests/test_audio.py 0
 ```
 
-`carga` checks each game under maximum load. The number, 0 to 7, picks the demo.
-Set the `REGION` variable to `Ntsc`, `Pal` or `Dendy` to emulate each console.
-
-## Not done yet
-
-- Converter for Bottle Beats mini songs (`.btb`)
-- Editing the drum sounds on the console
+`carga` checks each game under load. The number, 0 to 7, picks the demo. `REGION` can be `Ntsc` or `Pal`.
 
 ## License
 
@@ -179,146 +126,52 @@ Set the `REGION` variable to `Ntsc`, `Pal` or `Dendy` to emulate each console.
 
 ## Español
 
-Secuenciador y tracker para NES, inspirado en Bottle Beats mini. Todo el sonido sale del chip original (2A03).
+Secuenciador y tracker para Sega Master System, portado de Bottle Beats NES. Todo el sonido sale del PSG de la consola.
 
-- **ROM:** [`build/bottlebeats.nes`](build/bottlebeats.nes) (mapper 1 / MMC1, 32 KB PRG, 16 KB CHR, 8 KB de RAM con batería)
-- **Demos incluidas:** Techno (130 BPM), Drum n Bass (174), Bottle Quest (150), Midnight Glass (112),
-  Acid Bottle (138), Glass House (124), Cumbia 8 Bit (98) y Boss Breaker (168)
-
-### Consolas de 50 y 60 Hz
-
-Al encender, el ROM mide la consola y se ajusta solo. La pestaña SONG muestra el resultado junto al BPM.
-
-| Consola | Tempo | Afinación |
-|---|---|---|
-| NTSC, 60 Hz | Correcto | Correcta |
-| Clones de 50 Hz (Dendy, Family PAL-N) | Correcto | A menos de unos 15 cents |
-| PAL europea, 50 Hz | Correcto | Notas correctas, batería un poco más grave |
-
-A 50 Hz, las envolventes, los efectos y los dos juegos van cerca de un 17% más lentos, incluido el reloj de Bottle Racer.
+- **ROM:** [`build/bottlebeats.sms`](build/bottlebeats.sms) (128 KB, mapper de Sega, RAM con batería). Probada en Mesen 2; todavía no en una consola real.
+- El tempo y la afinación se ajustan solos a 60 o 50 Hz. A 50 Hz, las envolventes y los juegos van cerca de un 17% más lentos.
 
 ### Controles
 
+El control tiene dos botones: mantener **1** y después pulsar **2** reemplaza a Select y Start.
+
 | Botón | Acción |
 |---|---|
-| Start | Play / stop. En SONG, MIX y GAME suena la canción; en el resto, el patrón en bucle |
-| Select + izquierda / derecha | Cambiar de pestaña |
-| Select + arriba / abajo | Cambiar de patrón (A1 a D8). Si está sonando, entra al terminar el actual |
-| Select + A | Silenciar la pista |
-| Select + B, Select + Start | Copiar y pegar el patrón |
+| Mantener 1, pulsar 2 y soltar | Play / stop (también el botón PAUSE). En SONG, MIX y GAME suena la canción; en el resto, el patrón |
+| Mantener 1 y 2, izquierda / derecha | Cambiar de pestaña |
+| Mantener 1 y 2, arriba / abajo | Cambiar de patrón (A1 a D8) |
+| Toque corto de 1 | SEQ y TRK: silenciar la pista. MIX: solo. Shooter y resultado: menú |
 
-| Pestaña | A | B + cruceta |
+| Pestaña | 2 | Mantener 1 + cruceta |
 |---|---|---|
 | SEQ | Poner o quitar el paso | Batería: acento. Melodía: nota (arriba/abajo) y octava (izquierda/derecha) |
 | TRK | Nota, OFF, vacío | Cambiar nota, instrumento, efecto o parámetro |
 | SYN | Escuchar el instrumento | Cambiar el valor |
-| MIX | Silenciar. B + A: solo. Izquierda / derecha: volumen | |
-| SONG | Terminar la canción en esa posición | Cambiar el valor (izquierda/derecha: de a 8) |
-| DEMO | Cargar (pide confirmar) | |
-| GAME | Elegir juego. Shooter: disparar, mantener para disparar en cada corchea. Racer: acelerar | Volver al menú. Racer: frenar |
+| MIX | Silenciar. Izquierda / derecha: volumen | |
+| SONG | COPY, PASTE o terminar la canción en esa posición | Cambiar el valor (izquierda/derecha: de a 8) |
+| DEMO | Cargar (pide confirmar). **Reemplaza la canción en memoria** | |
+| GAME | Shooter: disparar. Racer: acelerar | Racer: 1 frena, abajo + 1 sale |
 
-La canción se guarda sola en la RAM con batería. Hay **una** en memoria: cargar una demo la reemplaza.
+### Diferencias con la versión NES
 
-### Pistas
+- **Bajo:** los tonos del PSG no bajan de 109 Hz. El bajo profundo sale por el ruido periódico y pasa a onda cuadrada mientras la batería usa ese canal.
+- **Synths:** las notas por debajo de 109 Hz suenan una octava más arriba.
+- **WAVE** reemplaza al duty: 0 cuadrada, 1 pluck, 2 buzz, 3 octave. El efecto D pasa a ser W.
+- **SMPL** es un kick más largo, o un snare con acento. No hay samples.
+- **Mixer:** las 11 pistas tienen volumen.
+- **Copiar y pegar** patrones está en la pestaña SONG.
+- **Bottle Racer** usa interrupciones de línea, pasto en franjas y 16 colores por tile.
+- Las canciones guardadas en NES no son compatibles.
 
-| Fila | Canal de la NES |
-|---|---|
-| KICK, TOM | Triangle con caída de pitch (el kick suma un click de noise) |
-| SNAR | Noise y un golpe corto de triangle |
-| HATC, HATO, CLAP, PERC | Noise |
-| SMPL | DMC: kick sin acento, snare con acento |
-| BASS | Triangle |
-| SYN1, SYN2 | Pulse 1 y Pulse 2 |
+### Compilar y probar
 
-Si coinciden varias filas en un canal gana una. Noise: snare, clap, perc, hat abierto, hat cerrado, kick.
-Triangle: kick, snare, tom y, por último, bajo.
-
-### Mixer
-
-Los medidores muestran el nivel que cada pista recibe de verdad del chip: si el snare ocupa el canal noise, el hat no se enciende.
-KICK, TOM, SMPL y BASS no tienen volumen (aparecen con `-`), porque los canales triangle y DMC no lo permiten.
-Sí se pueden silenciar. Los volúmenes se guardan con la canción.
-
-### Efectos (pestaña TRK)
-
-| | Efecto | Parámetro XY |
-|---|---|---|
-| A | Arpegio | Semitonos |
-| S | Slide hacia la nota | Velocidad |
-| V | Vibrato | X velocidad, Y profundidad |
-| R | Repetir la nota | Cuadros |
-| P | Probabilidad de que suene | Y de 0 a F |
-| D | Duty (timbre) del paso | Y de 0 a 3 |
-| N | Nota al azar, pentatónica menor | Y rango de 0 a 7 |
-| C | Cortar la nota | Cuadros |
-
-### Bottle Shooter
-
-Elígelo en la pestaña GAME y pulsa Start: los sonidos de la canción sueltan las botellas. Se mueve con izquierda y derecha.
-
-| Botella | Puntos | |
-|---|---|---|
-| Clásica (verde) | 10 | |
-| Vino (roja) | 20 | Lenta |
-| Poción (rosa) | 30 | Tiro triple por 5 segundos |
-| Hielo (azul) | 20 | Frena todas las botellas por 4 segundos |
-| Jarra (marrón) | 50 | Necesita 3 golpes |
-| Oro | 100 | Rara y rápida |
-| Bomba (cara blanca) | 0 | Dispararle cuesta una de tus 3 vidas: déjala caer |
-
-Cada 5 aciertos seguidos sube el multiplicador, hasta x8. Una botella buena que llega al piso corta el combo.
-En cada uno de los 10 niveles caen más rápido. El récord se guarda, y cargar una demo no lo borra.
-
-### Bottle Racer
-
-Una carrera en perspectiva, al estilo de los clásicos de 16 bits. Elígelo en la pestaña GAME: arranca la canción y sus sonidos traen las botellas.
-
-- **Manejo:** A acelera, B frena, izquierda y derecha doblan. Las curvas empujan el auto hacia afuera y el pasto lo frena.
-- **Botellas:** esquivar una da 10 puntos. Chocarla te quita casi toda la velocidad.
-- **Rivales:** autos amarillos y verdes, y parlantes con ruedas que saltan al ritmo. Pasar a uno da 50 puntos; chocarlo te frena.
-- **Botella dorada:** 100 puntos y 2,5 segundos de turbo.
-- **Puntos de control:** 500 puntos, más tiempo y otro paisaje. Cada etapa tiene curvas más cerradas y más botellas.
-- **Final:** la carrera termina cuando el reloj llega a cero. El récord queda guardado.
-- **Start** pausa la música. **Select + izquierda / derecha** sale de la carrera.
-
-Durante la carrera, la pista SMPL suena con noise y triangle, porque los samples alterarían el dibujo de la ruta.
-
-### Compilar
-
-Hace falta Python 3 con numpy:
-
-```
-pip install -r requirements.txt
-python tools/build.py
-```
-
-- `src/main.asm`: interfaz. `src/audio.asm`: motor de audio. `src/game.asm`: Bottle Shooter. `src/race.asm`: Bottle Racer. `src/mixer.asm`: mixer. `src/data.asm`: textos y tablas
-- `tools/songs.py`: las demos, en texto fácil de editar
-- `tools/asm6502.py`: ensamblador. `tools/mkchr.py`, `tools/mkrace.py`: gráficos
-
-### Pruebas
-
-Compila antes de probar. Necesitan Windows y `Mesen.exe` en esta carpeta (o su ruta en la variable `MESEN`). Usan una copia temporal, sin tocar tu configuración.
-
-```
-python tests/test_ui.py
-python tests/test_mix.py
-python tests/test_region.py
-python tests/test_game.py
-python tests/test_game.py carga
-python tests/test_race.py
-python tests/test_race.py carga
-python tests/test_audio.py 0
-```
-
-`carga` prueba cada juego con carga máxima. El número va de 0 a 7 y elige la demo.
-La variable `REGION` (`Ntsc`, `Pal` o `Dendy`) elige qué consola se emula.
+`pip install -r requirements.txt` y `python tools/build.py`. Las pruebas están listadas arriba, en *Tests*.
 
 ### Pendiente
 
-- Conversor de canciones de Bottle Beats mini (`.btb`)
-- Edición de los sonidos de batería en la consola
 - Prueba en una consola real
+- Sonido FM (YM2413) opcional
+- Conversor de canciones de Bottle Beats mini (`.btb`)
 
 ### Licencia
 

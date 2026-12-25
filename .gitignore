@@ -1,6 +1,6 @@
 # generado al compilar (el ROM listo para jugar si se sube)
 build/*
-!build/bottlebeats.nes
+!build/bottlebeats.sms
 __pycache__/
 # emulador para las pruebas, no es parte del proyecto
 Mesen.exe
