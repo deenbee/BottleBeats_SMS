@@ -11,7 +11,7 @@ VOL = [SYM["V0"] + VSIZE * i + SYM["VOL"] for i in range(3)]
 
 def empty():
     """DEMO, 'NEW EMPTY SONG' y vuelta a SEQ."""
-    return Sms().tab(-2).press("U", "A", "A").wait(20).tab(2)
+    return Sms().tab(-2).press("U", "U", "A", "A").wait(20).tab(2)
 
 
 # cancion vacia y edicion en SEQ

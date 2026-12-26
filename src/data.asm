@@ -29,7 +29,7 @@ penta:    .byte 0,3,5,7,10,12,15,17
 fxchr:   .byte "-ASVRPWNC"
 notes:   .byte "C-C#D-D#E-F-F#G-G#A-A#B-"
 lane_names: .byte "KICKSNARHATCHATOCLAPTOM PERCSMPLBASSSYN1SYN2"
-syn_names:  .byte "ATTACK",0,"DECAY",0,"SUST",0,"VOLUME",0,"WAVE",0,"SWEEP",0,"VIBRAT",0,"DETUNE",0
+syn_names:  .byte "ATTACK",0,"DECAY",0,"SUST",0,"VOLUME",0,"WAVE",0,"SWEEP",0,"VIBRAT",0,"DETUNE",0,"FM",0
 
 t_title: .byte "BOTTLE BEATS",0,"PAT ",0
 t_tabs:  .byte "SEQ",0,"TRK",0,"SYN",0,"MIX",0,"SONG",0,"DEMO",0,"GAME",0
@@ -63,6 +63,11 @@ t_inst:  .byte "INST   0  1  2  3  4  5  6  7",0
 t_syn:   .byte "0=FAST  F=SLOW",0,"0=FAST  F=SLOW",0,"LEVEL AFTER DECAY",0
          .byte "INSTRUMENT VOLUME",0,"0=SQR 1=PLUCK 2=BUZZ 3=OCT",0
          .byte "WAVE CHANGE EVERY N FRAMES",0,"VIBRATO DEPTH",0,"FINE TUNE UP",0
+t_fmv:   .byte "AUTO: BY TRACK AND WAVE",0,"VIOLIN",0,"GUITAR",0,"PIANO",0,"FLUTE",0,"CLARINET",0,"OBOE",0
+         .byte "TRUMPET",0,"ORGAN",0,"HORN",0,"SYNTHESIZER",0,"HARPSICHORD",0,"VIBRAPHONE",0,"SYNTH BASS",0
+         .byte "ACOUSTIC BASS",0,"ELECTRIC GUITAR",0
+t_chip:  .byte "SOUND CHIP: ",0,"PSG",0,"FM",0
+t_chipd: .byte "  (NO FM FOUND)",0,"  2: CHANGE",0
 t_song:  .byte "BPM",0,"SWING",0,"LENGTH",0,"STEPS",0
 t_inpat: .byte "IN PAT ",0
 t_tool:  .byte "PATTERN ",0,"COPY PASTE ",0

@@ -71,7 +71,7 @@ def song_bytes(s):
     order = [o - 1 for o in s["order"]]
     assert max(order, default=0) < max(len(pats), 1)
     head = list(b"BBS1") + [s["bpm"], s["swing"], len(order), 0] + list(s["name"].encode().ljust(8)[:8])
-    inst = [i[:4] + [WAVE[i[4]], 0] + i[6:] for i in s["inst"]]      # el PSG no tiene duty: ver WAVE
+    inst = [i[:4] + [WAVE[i[4]] | f << 4, 0] + i[6:] for i, f in zip(s["inst"], s.get("fm", [0] * 8))]      # el PSG no tiene duty: ver WAVE
     head += sum(inst, []) + [16] * 32 + [0] * 16 + order + [0] * (128 - len(order))
     assert len(head) == 256
     return head + sum(pats, []), len(pats)
@@ -119,6 +119,10 @@ def gen(race):
     o += ["vibtab:\n", byte_rows(round(np.sin(2 * np.pi * p / 16) * d) for d in range(16) for p in range(16))]
     # volumen lineal -> atenuacion de 2 dB por paso
     o += ["attab:\n", byte_rows([15] + [min(14, round(-10 * np.log10(v / 15))) for v in range(1, 16)])]
+    # YM2413: atenuacion de 3 dB por paso, y octava y frecuencia para los periodos 512 a 1023 del PSG
+    o += ["att3:\n", byte_rows([15] + [min(14, round(-20 / 3 * np.log10(v / 15))) for v in range(1, 16)])]
+    fnum = lambda n: next(round(1179648 / n / 2 ** b) | b << 9 for b in range(8) if round(1179648 / n / 2 ** b) < 512)
+    o += ["fmtab:\n", word_rows(fnum(n) for n in range(512, 1024))]
     o += ["per_ntsc:\n", word_rows(periods(CLK["ntsc"])), "per_pal:\n", word_rows(periods(CLK["pal"]))]
     o += [f"BASE_NTSC = {round(FPS['ntsc'] * 15)}\nBASE_PAL = {round(FPS['pal'] * 15)}\n"]
     sp = [round(256 * (0.45 + 0.125 * lv) * k) for k in (1, .75, .95, .9, .6, 1.7, 1.1) for lv in range(1, 11)]

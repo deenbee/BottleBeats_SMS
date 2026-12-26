@@ -6,6 +6,7 @@ Melodia: 16 celdas separadas por espacios:
     C3:1         nota:instrumento             C3:1/A37   con efecto (letra + 2 hex)
 Instrumento: ATTACK DECAY SUST VOLUME DUTY SWEEP VIBRATO DETUNE
 Son los mismos datos de la version NES: build.py convierte DUTY (y el efecto D) en ondas del PSG y quita SWEEP.
+fm = voz del YM2413 de cada instrumento (1 violin ... 15 guitarra electrica, 0 automatica).
 """
 LANES = ["KICK", "SNAR", "HATC", "HATO", "CLAP", "TOM", "PERC", "SMPL"]
 
@@ -15,7 +16,7 @@ T_RIFF = "C3:1/D00 . D#2:1/D01 . C3:1/D02 C3:1/D01 D#3:1/D02 D#3:1/D00 "
 T_RIFF2 = "C3:1/D02 . D#2:1/D02 . C3:1/D01 C3:1/D02 D#3:1/D01 D#3:1/D02 "
 T_BASS = ". . C1:0 . . . C1:0 . . . C1:0 . . . C1:0 D#1:0"
 T_STAB = ". . . C4:2/A37 . . C4:2/A37 . . . . D#4:2/A47 . . . ."
-TECHNO = dict(name="TECHNO", bpm=130, swing=0, inst=[
+TECHNO = dict(name="TECHNO", fm=[13, 10, 8, 12, 1, 7, 1, 11], bpm=130, swing=0, inst=[
     [0, 9, 10, 15, 2, 0, 0, 0], [0, 4, 2, 10, 1, 0, 0, 0], [0, 5, 0, 10, 2, 0, 0, 1], [0, 3, 0, 7, 0, 0, 0, 0],
     [3, 11, 8, 8, 0, 4, 2, 0], [0, 7, 0, 9, 3, 0, 0, 0], [6, 12, 6, 7, 2, 6, 3, 2], [0, 2, 0, 10, 0, 0, 0, 0]],
     patterns=[
@@ -44,7 +45,7 @@ D_RIFF = "C#3:1 . F3:1 . . F2:1 C#3:1 . F3:1 . . F2:1 C#3:1 . F3:1 ."
 D_ECHO = ". . . C#4:3 . F4:3 . . F3:3 C#4:3 . F4:3 . . F3:3 C#4:3"
 D_PAD = "C#4:4/A47 . . . . . . . . . . . . . . ."
 D_PAD2 = "A#3:4/A37 . . . . . . . F3:4/A37 . . . . . . ."
-DNB = dict(name="DRUMBASS", bpm=174, swing=0, inst=[
+DNB = dict(name="DRUMBASS", fm=[14, 3, 12, 12, 1, 10, 4, 11], bpm=174, swing=0, inst=[
     [0, 11, 11, 15, 2, 0, 0, 0], [0, 6, 2, 9, 1, 0, 0, 0], [0, 4, 0, 9, 2, 0, 0, 0], [0, 5, 0, 4, 1, 0, 0, 1],
     [7, 12, 7, 6, 2, 5, 2, 1], [0, 8, 5, 10, 0, 3, 3, 0], [2, 10, 6, 7, 2, 0, 4, 0], [0, 2, 0, 8, 0, 0, 0, 0]],
     patterns=[
@@ -80,7 +81,7 @@ def ar(a, fa, b, fb, i=2):
 
 
 CH_D = dict(KICK="X.....x.X.....x.", SNAR="....X.......X...", HATC="x.x.x.x.x.x.x.x.", HATO="..x.......x.....")
-CHIP = dict(name="BOTTLEQ", bpm=150, swing=0, inst=[
+CHIP = dict(name="BOTTLEQ", fm=[14, 7, 11, 12, 3, 10, 1, 11], bpm=150, swing=0, inst=[
     [0, 8, 6, 15, 2, 0, 0, 0], [0, 10, 9, 11, 2, 0, 3, 0], [0, 6, 2, 8, 1, 0, 0, 0], [0, 5, 0, 7, 2, 0, 0, 1],
     [0, 7, 3, 9, 0, 0, 0, 0], [0, 10, 8, 10, 1, 0, 4, 0], [4, 12, 8, 6, 2, 0, 2, 0], [0, 3, 0, 9, 0, 2, 0, 0]],
     patterns=[
@@ -106,7 +107,7 @@ CHIP = dict(name="BOTTLEQ", bpm=150, swing=0, inst=[
 E_B = lambda n: f"{n}:0 . {n}:0 {n}:0 . {n}:0 {n}:0 . {n}:0 . {n}:0 {n}:0 . {n}:0 {n}:0 ."
 E_D = dict(KICK="X.....x...X.....", SMPL="x...X.....x.X...", CLAP="....X.......X...", HATC="xxxxxxxxxxxxxxxx",
            PERC=".......x......x.")
-ELECTRO = dict(name="MIDNIGHT", bpm=112, swing=5, inst=[
+ELECTRO = dict(name="MIDNIGHT", fm=[13, 10, 12, 9, 11, 7, 3, 11], bpm=112, swing=5, inst=[
     [0, 7, 5, 15, 2, 0, 0, 0], [1, 10, 9, 10, 1, 0, 4, 0], [0, 6, 0, 4, 1, 0, 0, 1], [5, 12, 9, 6, 2, 8, 2, 2],
     [0, 4, 0, 8, 0, 0, 0, 0], [0, 9, 4, 9, 3, 6, 3, 0], [0, 5, 0, 7, 2, 0, 0, 0], [0, 3, 0, 9, 1, 0, 0, 0]],
     patterns=[
@@ -135,7 +136,7 @@ ELECTRO = dict(name="MIDNIGHT", bpm=112, swing=5, inst=[
 A_L1 = "A2:1/D00 A2:1/D01 A3:1/S30 A2:1/D02 . C3:1/D01 A2:1/D00 G3:1/S28 A2:1/D02 . A3:1/D01 A2:1/S30 E3:1/D02 . G2:1/D01 G#2:1/D00"
 A_L2 = "A2:1/D02 A3:1/S40 A2:1/D01 C4:1/S30 A2:1/D02 . E3:1/D01 A3:1/S28 A2:1/D02 G3:1/S30 A2:1/D01 . D#3:1/D02 E3:1/S18 G3:1/D01 A3:1/D02"
 A_B = ". . A1:0 . . . A1:0 . . . A1:0 . . . A1:0 G1:0"
-ACID = dict(name="ACID", bpm=138, swing=0, inst=[
+ACID = dict(name="ACID", fm=[13, 10, 8, 11, 1, 10, 3, 11], bpm=138, swing=0, inst=[
     [0, 7, 6, 15, 2, 0, 0, 0], [0, 5, 3, 10, 1, 0, 0, 0], [0, 5, 0, 9, 2, 0, 0, 1], [0, 3, 0, 7, 0, 0, 0, 0],
     [8, 13, 8, 7, 2, 5, 2, 2], [0, 9, 5, 9, 1, 0, 3, 0], [0, 6, 0, 8, 0, 3, 0, 0], [0, 2, 0, 9, 0, 0, 0, 0]],
     patterns=[
@@ -166,7 +167,7 @@ def hb(a, b):
 
 
 H_D = dict(KICK="X...X...X...X...", CLAP="....X.......X...", HATO="..x...x...x...x.", HATC="xx.xxx.xxx.xxx.x")
-HOUSE = dict(name="HOUSE", bpm=124, swing=4, inst=[
+HOUSE = dict(name="HOUSE", fm=[14, 10, 3, 1, 11, 12, 3, 11], bpm=124, swing=4, inst=[
     [0, 8, 5, 15, 2, 0, 0, 0], [0, 9, 7, 10, 1, 0, 3, 0], [0, 5, 0, 10, 2, 0, 0, 1], [6, 12, 8, 7, 2, 7, 2, 2],
     [0, 4, 0, 9, 0, 0, 0, 0], [0, 8, 4, 10, 2, 0, 4, 0], [0, 3, 0, 7, 1, 0, 0, 0], [0, 2, 0, 9, 0, 0, 0, 0]],
     patterns=[
@@ -200,7 +201,7 @@ AM, DM, E7, FM, GM, CM = (("A1", "C2", "E2"), ("D1", "F1", "A1"), ("E1", "G#1", 
                           ("G1", "B1", "D2"), ("C1", "E1", "G1"))
 AK, DK, EK, FK, GK, CK = (("A3", "37"), ("D4", "37"), ("E4", "47"), ("F4", "47"), ("G3", "47"), ("C4", "47"))
 C_D = dict(KICK="X.......X.......", HATC="X.xxX.xxX.xxX.xx", PERC="x...x...x...x...", TOM="......x.......xx", SNAR="....x.......x...")
-CUMBIA = dict(name="CUMBIA", bpm=98, swing=2, inst=[
+CUMBIA = dict(name="CUMBIA", fm=[14, 5, 8, 3, 2, 7, 11, 12], bpm=98, swing=2, inst=[
     [0, 9, 6, 15, 2, 0, 0, 0], [0, 10, 8, 11, 1, 0, 4, 0], [0, 4, 0, 10, 2, 0, 0, 0], [0, 5, 2, 8, 0, 0, 3, 1],
     [0, 7, 3, 9, 3, 0, 0, 0], [0, 10, 9, 10, 2, 0, 5, 0], [0, 3, 0, 8, 0, 0, 0, 0], [0, 2, 0, 9, 0, 0, 0, 0]],
     patterns=[
@@ -218,7 +219,7 @@ CUMBIA = dict(name="CUMBIA", bpm=98, swing=2, inst=[
 B_G = lambda a, b: " ".join([f"{a}:0"] * 3 + ["."] + [f"{a}:0"] * 2 + [".", f"{a}:0"] + [f"{b}:0"] * 3 + ["."] + [f"{b}:0"] * 2 + [".", f"{b}:0"])
 B_C = lambda a, fa, b, fb: f"{a}:2/A{fa} . . {a}:2/A{fa} . . {a}:2/A{fa} . {b}:2/A{fb} . . {b}:2/A{fb} . . {b}:2/A{fb} ."
 B_D = dict(KICK="X.x.X.x.X.x.X.x.", SNAR="....X.......X...", HATC="x.x.x.x.x.x.x.x.")
-BOSS = dict(name="BOSS", bpm=168, swing=0, inst=[
+BOSS = dict(name="BOSS", fm=[13, 7, 15, 12, 11, 10, 3, 11], bpm=168, swing=0, inst=[
     [0, 6, 5, 15, 2, 0, 0, 0], [0, 10, 9, 11, 1, 0, 3, 0], [0, 6, 2, 9, 2, 0, 0, 1], [0, 4, 0, 9, 0, 0, 0, 0],
     [0, 7, 3, 10, 0, 2, 0, 0], [0, 11, 10, 11, 2, 0, 5, 0], [0, 5, 0, 7, 1, 0, 0, 0], [0, 2, 0, 9, 0, 0, 0, 0]],
     patterns=[

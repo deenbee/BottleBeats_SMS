@@ -63,7 +63,7 @@ def rules():
 
 def load(shots=None):
     # nivel maximo, tiro triple y la demo mas cargada: el bucle principal no debe perder cuadros
-    n = Sms().tab(-2).press("U", "U", "A", "A").wait(20).tab(1).press("A").wait(25)
+    n = Sms().tab(-2).press("U", "U", "U", "A", "A").wait(20).tab(1).press("A").wait(25)
     n.press("T").poke("a_pos", [4]).key("A")
     n.read("f0", "frame")
     n.miss(True)

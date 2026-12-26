@@ -4,7 +4,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sms import Sms, check
+from sms import FM, Sms, check
 
 
 def mix(**k):
@@ -32,17 +32,19 @@ def loud(att):
     n = mix(psg=True).poke("s_mix", [att] * 11).press("T")
     t = n.t
     n.wait(420).run()
+    if FM:                                                 # YM2413: bajo, synths y bombo
+        return [15 - min((v & 15 for f, r, v in n.fm if r == c and f > t - 8), default=15) for c in (0x30, 0x31, 0x32, 0x36)]
     return [15 - min((v & 15 for f, v in n.log if v & 0xF0 == r and f > t), default=15) for r in (0x90, 0xB0, 0xD0, 0xF0)]
 
 
 with ThreadPoolExecutor(3) as ex:
     full, half, zero = ex.map(loud, (0, 8, 15))
-print("   nivel maximo tono 1, 2, 3 y ruido:", full, half, zero)
-assert all(a > b > 0 for a, b in zip(full, half) if a) and full[0] and full[2] and full[3]
+print("   nivel maximo de cada canal:", full, half, zero)
+assert all(a > b > 0 for a, b in zip(full, half) if a) and (full[1] and full[3] if FM else full[0] and full[2] and full[3])
 check("volumen 0 calla", zero, [0] * 4)
 
 # vumetros con la demo mas cargada: suben, bajan a cero al parar, sin perder cuadros ni salir del vblank
-n = Sms().tab(-2).press("U", "U", "A", "A").wait(20).tab(-2).wait(20)
+n = Sms().tab(-2).press("U", "U", "U", "A", "A").wait(20).tab(-2).wait(20)
 n.read("scr", "scr").press("T").poke("a_pos", [4]).wait(5).miss(True)
 for i in range(60):
     n.wait(6).read(f"v{i}", "vu", 11).read(f"p{i}", "vpk", 11)

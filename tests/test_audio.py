@@ -8,6 +8,7 @@ import numpy as np
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)),
                 os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools")]
+os.environ["FM"] = "0"                                                       # consola sin YM2413
 import songs
 from sms import REGION, SYM, VSIZE, Sms
 

@@ -178,6 +178,9 @@ vu_frame:
   ld (hl),a
   inc hl
   djnz @c
+  ld a,(fm_on)
+  or a
+  jr nz,@fm
   ld a,(n_on)
   or a
   jr z,@nt
@@ -199,6 +202,20 @@ vu_frame:
   jr c,@syn
   ld (hl),a
   jr @syn                  ; la bateria le quita el tono 3 al bajo
+@fm:                       ; en FM cada golpe tiene su canal: nivel del golpe, que cae solo
+  ld hl,fm_lvl
+  ld de,vin
+  ld b,8
+@d:
+  ld a,(hl)
+  ld (de),a
+  or a
+  jr z,@d0
+  dec (hl)
+@d0:
+  inc hl
+  inc de
+  djnz @d
 @bass:
   ld a,(V0+VOL)
   ld (vin+8),a

@@ -1,7 +1,7 @@
 <h1 align="center">Bottle Beats SMS</h1>
 
 <p align="center">
-  A step sequencer and tracker that runs on the Sega Master System. Every sound comes from the console's own PSG chip.<br>
+  A step sequencer and tracker that runs on the Sega Master System, with sound from the console's own chips: PSG, and FM where available.<br>
   Port of <a href="https://github.com/deenbee/BottleBeats_Nes">Bottle Beats NES</a>, based on <a href="https://github.com/deenbee/BottleBeats">Bottle Beats mini</a>.
 </p>
 
@@ -27,6 +27,7 @@
 - Mixer with volume, mute, solo and VU meter for all 11 tracks
 - The song is saved automatically in battery-backed cartridge RAM (one song at a time)
 - Eight demos and two games driven by your own song
+- FM sound (YM2413) on consoles that have it, detected automatically. The PSG version is always available
 - Detects 60 Hz and 50 Hz consoles and corrects tempo and tuning
 
 ## Running it
@@ -52,10 +53,12 @@ The pad has two buttons, so holding **1** and then pressing **2** replaces Selec
 | SYN | Listen to the instrument | Change the value |
 | MIX | Mute. Left / right: volume | |
 | SONG | COPY, PASTE, or end the song at that position | Change the value (left/right: by 8) |
-| DEMO | Load (asks to confirm). **Replaces the song in memory** | |
+| DEMO | Load (asks to confirm). **Replaces the song in memory**. On SOUND CHIP: switch between PSG and FM | |
 | GAME | Shooter: shoot (hold: every 8th note). Racer: accelerate | Racer: 1 brakes, down + 1 leaves |
 
 ## Sound
+
+### PSG
 
 | Row | PSG channel |
 |---|---|
@@ -70,6 +73,25 @@ The pad has two buttons, so holding **1** and then pressing **2** replaces Selec
 - **WAVE** replaces the NES duty cycle, because the PSG only makes square waves: 0 square, 1 pluck (attack an octave up),
   2 buzz (fast tremolo), 3 octave (alternates with the octave above). For the bass, 0 allows the deep mode and 1 to 3 stay square.
 - **SMPL** is a longer, harder kick, or a snare when accented. There is no sample playback.
+
+### FM
+
+The Japanese Master System and FM add-ons have a YM2413. If the ROM finds one, it uses it.
+The last row of the DEMO tab, SOUND CHIP, switches between PSG and FM, and the choice is saved.
+
+| Row | Channel |
+|---|---|
+| BASS | FM channel, at its real pitch |
+| SYN1, SYN2 | Two slightly detuned FM channels each |
+| KICK, SNAR, HATC, HATO, TOM | FM rhythm section |
+| SMPL | FM channel plus kick (or the snare when accented) |
+| CLAP, PERC and the click of KICK, SNAR and TOM | PSG noise |
+
+- The **FM** row in SYN picks the voice of each instrument: 1 to 15 are the voices built into the chip, 0 chooses one from the track and WAVE.
+- Envelopes, effects and volumes work as in PSG. Effect **W** plays a custom voice with four levels of brightness.
+- Songs saved with version 1.0 still load, with voice 0 on every instrument.
+
+### Effects
 
 | | Effect | Parameter XY |
 |---|---|---|
@@ -98,7 +120,7 @@ pip install -r requirements.txt
 python tools/build.py
 ```
 
-- `src/main.asm`: interface and video. `src/audio.asm`: sound engine. `src/mixer.asm`, `src/game.asm`, `src/race.asm`, `src/data.asm`
+- `src/main.asm`: interface and video. `src/audio.asm`: sound engine. `src/fm.asm`: FM output. `src/mixer.asm`, `src/game.asm`, `src/race.asm`, `src/data.asm`
 - `tools/songs.py`: the demos, as editable text. `tools/asmz80.py`: assembler. `tools/mkchr.py`, `tools/mkrace.py`: graphics
 
 ## Tests
@@ -114,9 +136,11 @@ python tests/test_game.py carga
 python tests/test_race.py
 python tests/test_race.py carga
 python tests/test_audio.py 0
+python tests/test_fm.py
+python tests/test_fm.py 0
 ```
 
-`carga` checks each game under load. The number, 0 to 7, picks the demo. `REGION` can be `Ntsc` or `Pal`.
+`carga` checks each game under load. The number, 0 to 7, picks the demo. `REGION` can be `Ntsc` or `Pal`. `FM=0` emulates a console without the YM2413.
 
 ## Support the project
 
@@ -130,7 +154,7 @@ If you enjoy Bottle Beats, you can support its development with a donation: [Pay
 
 ## Español
 
-Secuenciador y tracker para Sega Master System, portado de Bottle Beats NES. Todo el sonido sale del PSG de la consola.
+Secuenciador y tracker para Sega Master System, portado de Bottle Beats NES. El sonido sale del PSG de la consola, o del chip FM si lo tiene.
 
 - **ROM:** [`build/bottlebeats.sms`](build/bottlebeats.sms) (128 KB, mapper de Sega, RAM con batería). Probada en Mesen 2; todavía no en una consola real.
 - El tempo y la afinación se ajustan solos a 60 o 50 Hz. A 50 Hz, las envolventes y los juegos van cerca de un 17% más lentos.
@@ -153,8 +177,18 @@ El control tiene dos botones: mantener **1** y después pulsar **2** reemplaza a
 | SYN | Escuchar el instrumento | Cambiar el valor |
 | MIX | Silenciar. Izquierda / derecha: volumen | |
 | SONG | COPY, PASTE o terminar la canción en esa posición | Cambiar el valor (izquierda/derecha: de a 8) |
-| DEMO | Cargar (pide confirmar). **Reemplaza la canción en memoria** | |
+| DEMO | Cargar (pide confirmar). **Reemplaza la canción en memoria**. En SOUND CHIP: cambiar entre PSG y FM | |
 | GAME | Shooter: disparar. Racer: acelerar | Racer: 1 frena, abajo + 1 sale |
+
+### Sonido FM
+
+La Master System japonesa y los accesorios FM traen un YM2413. La ROM lo detecta al encender y lo usa.
+La última fila de la pestaña DEMO, SOUND CHIP, cambia entre PSG y FM, y la elección queda guardada.
+
+- El bajo suena en su altura real y cada synth usa dos canales apenas desafinados. KICK, SNAR, HATC, HATO y TOM salen de la batería del chip; CLAP y PERC siguen en el ruido del PSG.
+- La fila **FM** de SYN elige la voz de cada instrumento: de 1 a 15, las del chip; con 0 se elige sola según la pista y WAVE.
+- Las envolventes, los efectos y los volúmenes funcionan igual que en PSG. El efecto **W** usa una voz propia con cuatro niveles de brillo.
+- Las canciones guardadas con la versión 1.0 siguen sirviendo, con la voz 0 en todos los instrumentos.
 
 ### Diferencias con la versión NES
 
@@ -174,7 +208,6 @@ El control tiene dos botones: mantener **1** y después pulsar **2** reemplaza a
 ### Pendiente
 
 - Prueba en una consola real
-- Sonido FM (YM2413) opcional
 - Conversor de canciones de Bottle Beats mini (`.btb`)
 
 ### Colaborar

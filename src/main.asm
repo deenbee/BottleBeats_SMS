@@ -184,6 +184,7 @@ start:
   ld bc,22*256+VCTRL
   otir
   call detect
+  call fm_detect
   call text_gfx
   ; variables
   ld a,$FF
@@ -1172,7 +1173,7 @@ u_syn:
   ld a,(pad)
   and B_B
   jr nz,@edit
-  ld bc,7*256+7
+  ld bc,7*256+8
   call move
   ld a,(new)
   rla
@@ -1188,6 +1189,8 @@ u_syn:
   ret
 @edit:
   ld a,(cury+2)
+  cp 8
+  jr z,@fm
   ld hl,imax
   rst $08
   ld c,a
@@ -1199,6 +1202,11 @@ u_syn:
   add a,(hl)
   ld hl,s_inst
   rst $08
+  ld d,a
+  and $F0                  ; WAVE comparte el byte con la voz del FM
+  ld e,a
+  ld a,d
+  and 15
   call delta
   add a,b
   jp m,@dirty
@@ -1206,6 +1214,7 @@ u_syn:
   jr z,@set
   jr nc,@dirty
 @set:
+  or e
   ld (hl),a
 @dirty:
   ld a,(cury+2)
@@ -1214,7 +1223,35 @@ u_syn:
   rst $08
   ld (hl),1
   ld a,1
-  ld (dirty+21),a
+  ld (dirty+22),a
+  ret
+@fm:
+  ld a,(curx+2)
+  call fm_inst
+  call delta
+  add a,b
+  cp 16
+  jr nc,@dirty
+  add a,a
+  add a,a
+  add a,a
+  add a,a
+  ld e,a
+  ld a,(hl)
+  and 15
+  jr @set
+; A = voz del FM del instrumento A, HL = su byte
+fm_inst:
+  add a,a
+  add a,a
+  add a,a
+  ld hl,s_inst+4
+  rst $08
+  rrca
+  rrca
+  rrca
+  rrca
+  and 15
   ret
 
 ; --- pantalla SONG ------------------------------------------
@@ -1370,22 +1407,35 @@ u_demo:
   jr z,@a
   xor a
   ld (confirm),a
-  ld bc,NDEMOS
+  ld bc,NDEMOS+1
   call move
   ld a,1
-  ld (dirty+12),a
+  ld (dirty+13),a
   ret
 @a:
   ld a,(new)
   rla
   ret nc
+  ld a,(cury+4)
+  cp NDEMOS+1
+  jr z,@chip
   ld a,(confirm)
   cp 1
   jr z,@load
   ld a,1
   ld (confirm),a
-  ld (dirty+12),a
+  ld (dirty+13),a
   ret
+@chip:                     ; elegir PSG o FM, si hay FM
+  ld a,(fm_det)
+  or a
+  ret z
+  ld (dirty+12),a
+  ld hl,o_psg
+  ld a,(hl)
+  xor 1
+  ld (hl),a
+  jp fm_choose
 @load:
   ld a,(cury+4)
   call load_demo
@@ -2088,10 +2138,16 @@ b_syn:
   ld de,t_inst
   jp puts
 @1:
-  cp 21
+  cp 22
   jr nz,@2
   ld de,t_syn
   ld a,(cury+2)
+  cp 8
+  jr nz,@inf
+  ld a,(curx+2)            ; nombre de la voz bajo el cursor
+  call fm_inst
+  ld de,t_fmv
+@inf:
   call skipstr
   ld a,2
   call at_x
@@ -2099,8 +2155,6 @@ b_syn:
 @2:
   sub 5
   ret c
-  cp 16
-  ret nc
   srl a
   ret c
   ld c,a                   ; parametro
@@ -2115,12 +2169,23 @@ b_syn:
   call at_x
   ex de,hl
   ld a,c
+  cp 8
+  jr nz,@p
+  ld a,4
+@p:
   ld hl,s_inst
   rst $08
   ex de,hl
   ld b,8
 @v:
   ld a,(de)
+  bit 3,c
+  jr z,@low
+  rrca
+  rrca
+  rrca
+  rrca
+@low:
   call puthex
   inc hl
   inc hl
@@ -2244,6 +2309,23 @@ b_demo:
   call at_x
   jp puts
 @msg:
+  jr nz,@msg2
+  ld de,t_chip
+  ld a,3
+  call at_x
+  call puts
+  ld a,RED
+  ld (col),a
+  ld a,(fm_want)
+  ld b,a
+  call puts_n
+  ld a,GRAY
+  ld (col),a
+  ld de,t_chipd
+  ld a,(fm_det)
+  jp puts_n
+@msg2:
+  cp 10
   jr nz,@info
   ld a,RED
   ld (col),a
@@ -2710,6 +2792,7 @@ vline:
   ret
 
 .include "audio.asm"
+.include "fm.asm"
 .include "game.asm"
 .include "race.asm"
 .include "mixer.asm"

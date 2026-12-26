@@ -26,7 +26,9 @@ VOL = 17
 VBIT = 18                  ; fijos: bit de silencio, pista en el patron, numero de pista
 VOFF = 19
 TRACK = 20
-VSIZE = 21
+KON = 21                   ; nota nueva para el FM
+PATCH = 22                 ; voz del FM
+VSIZE = 23
 
 PSG_T3 = $C0
 
@@ -66,11 +68,15 @@ led:       .res 11
 .code
 
 voice_init:
-  .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 1,32,0
-  .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 2,80,1
-  .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 4,128,2
+  .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 1,32,0, 0,0
+  .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 2,80,1, 0,0
+  .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 4,128,2, 0,0
 
 audio:
+  ld a,(fm_want)
+  ld hl,fm_on
+  cp (hl)
+  call nz,fm_switch
   ld a,(rng)               ; LFSR de 8 bits
   add a,a
   jr nc,@r
@@ -126,14 +132,22 @@ audio:
   call do_step
 @idle:
   call do_preview
-  call drums_out
+  ld a,(fm_on)             ; en FM los golpes salen un cuadro despues, con el resto
+  ld hl,fm_skip
+  and (hl)
+  call z,drums_out
   ld ix,V0
   call voice
   ld ix,V1
   call voice
   ld ix,V2
   call voice
-  call voices_out
+  ld a,(fm_on)
+  or a
+  push af
+  call z,voices_out
+  pop af
+  call nz,fm_out
   ld hl,led
   ld b,11
 @ld:
@@ -176,6 +190,8 @@ swing:
 
 ; ------------------------------------------------------------
 do_step:
+  ld a,1
+  ld (fm_skip),a
   ld a,(a_pat)
   ld (vis_pat),a
   call pat_addr
@@ -309,6 +325,9 @@ drum_hit:
   inc hl
   dec d
   jr nz,@ld
+  ld a,(fm_on)
+  or a
+  call nz,fm_drums
   ; --- ruido: SMPL con acento, y si no la primera fila de la lista
   ld a,b
   and c
@@ -376,6 +395,7 @@ drum_hit:
   ld (tptr),hl
   ld a,1
   ld (t_on),a
+  ld (fm_tkon),a
   ret
 
 ; ------------------------------------------------------------
@@ -412,7 +432,8 @@ trig:
   ld a,(at_par)
   and 3
   ld (ix+WAVE),a
-  ret
+  ld e,a
+  jp fm_wave
 @has:
   cp 1
   jr nz,@note
@@ -461,6 +482,8 @@ trig:
   ld (ix+INST),a
   ld hl,s_inst+4
   rst $08
+  push af                  ; bits 0-1 onda, 4-7 voz del FM
+  and 3
   ld e,a
   ld a,(at_par)
   ld (ix+PAR),a
@@ -473,6 +496,8 @@ trig:
   ld e,a
 @d:
   ld (ix+WAVE),e
+  pop af
+  call fm_patch
   ld a,b
   cp FX_SLD
   jr nz,@hard
@@ -493,6 +518,7 @@ trig:
   ld (ix+SW),a
   ld (ix+VPH),a
   ld (ix+STAGE),1
+  ld (ix+KON),1
   ld (ix+ARP),2            ; el arpegio empieza en la nota base
   ret
 
@@ -561,6 +587,7 @@ voice:
   ld (ix+RT),0
   ld (ix+LVL),$FF
   ld (ix+STAGE),2
+  ld (ix+KON),1
 @nort:
   inc (ix+TIME)
   jr nz,@tok

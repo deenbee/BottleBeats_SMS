@@ -9,10 +9,12 @@ import tempfile
 import uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROM = os.path.join(ROOT, "build", "bottlebeats.sms")
+BUILD = os.environ.get("BUILD", os.path.join(ROOT, "build"))
+ROM = os.path.join(BUILD, "bottlebeats.sms")
 SYM = {}
 REGION = os.environ.get("REGION", "Ntsc")                 # Ntsc o Pal
-for _l in open(os.path.join(ROOT, "build", "symbols.txt")):
+FM = os.environ.get("FM", "1") == "1"                       # 0 = consola sin YM2413
+for _l in open(os.path.join(BUILD, "symbols.txt")):
     _v, _k = _l.split()
     SYM[_k] = int(_v, 16)
 VSIZE = SYM["VSIZE"]
@@ -65,6 +67,12 @@ if %(psg)s then
     emu.addMemoryCallback(function() log[#log+1] = string.format('%%d %%x', n, emu.getState()['cpu.a']) end,
       emu.callbackType.exec, a, a)
   end
+  if %(fmw)d > 0 then
+    emu.addMemoryCallback(function()
+      local st = emu.getState()
+      log[#log+1] = string.format('%%d %%x', n, 0x10000 + (st['cpu.e'] %% 256) * 256 + st['cpu.a'])
+    end, emu.callbackType.exec, %(fmw)d, %(fmw)d)
+  end
 end
 emu.addEventCallback(function()
   n = n + 1
@@ -80,7 +88,7 @@ emu.addEventCallback(function()
       print('READ ' .. x[2] .. ' ' .. table.concat(t))
     elseif x[1] == 's' then print('SHOT ' .. x[2] .. ' ' .. hex(emu.takeScreenshot())) end
   end end
-  if n >= LAST then
+  if n == LAST then
     print('LATE ' .. late .. ' ' .. vidmax)
     print('MISS ' .. missed)
     print('STAG ' .. table.concat(smax, ' '))
@@ -94,7 +102,7 @@ end, emu.eventType.endFrame)
 
 def emulator():
     """Copia portable de Mesen (se crea una sola vez) con un control conectado y la RAM en estado aleatorio."""
-    d = os.path.join(tempfile.gettempdir(), "bottlebeats_sms_mesen_" + REGION.lower())
+    d = os.path.join(tempfile.gettempdir(), "bottlebeats_sms_mesen_" + REGION.lower() + ("_fm" if FM else "_psg"))
     exe = os.path.join(d, "Mesen.exe")
     if not os.path.exists(exe):
         os.makedirs(d, exist_ok=True)
@@ -102,7 +110,7 @@ def emulator():
     cfg = os.path.join(d, "settings.json")
     if not os.path.exists(cfg):
         with open(cfg, "w") as f:
-            f.write('{"Sms": {"Region": "' + REGION + '", "RamPowerOnState": "Random", "Port1": {"Type": "SmsController"}}}')
+            f.write('{"Sms": {"Region": "' + REGION + '", "RamPowerOnState": "Random", "EnableFmAudio": ' + str(FM).lower() + ', "Port1": {"Type": "SmsController"}}}')
     return d
 
 
@@ -199,7 +207,7 @@ class Sms:
         with os.fdopen(fd, "w") as f:
             f.write(LUA % dict(
                 events=ev, last=self.t + 2, audio=SYM["irq@audio"], novid=SYM["irq@novid"], split=SYM["line_irq@set"],
-                lines=262 if REGION == "Ntsc" else 313, psg="true" if self.psg else "false",
+                lines=262 if REGION == "Ntsc" else 313, fmw=SYM.get("fm_w", 0), psg="true" if self.psg else "false",
                 psgouts=",".join(str(v) for k, v in SYM.items() if k.startswith("psgout")),
                 stages=",".join(str(SYM[k]) for k in ("race_logic", "race_tables", "race_sprites", "race_frame"))))
         try:
@@ -209,7 +217,7 @@ class Sms:
             os.remove(p)
             if not save:
                 forget(name)
-        self.mem, self.log, self.late = {}, [], None
+        self.mem, self.log, self.fm, self.late = {}, [], [], None
         for l in r.stdout.splitlines():
             k, _, v = l.partition(" ")
             if k == "READ":
@@ -227,7 +235,12 @@ class Sms:
             elif k == "LATE":
                 self.late = tuple(map(int, v.split()))
             elif k == "PSG":
-                self.log += [(int(a), int(b, 16)) for a, b in (x.split() for x in v.split(";"))]
+                for a, b in (x.split() for x in v.split(";")):
+                    b = int(b, 16)                                      # el bit 16 marca los registros del YM2413
+                    if b >> 16:
+                        self.fm.append((int(a), b >> 8 & 255, b & 255))
+                    else:
+                        self.log.append((int(a), b))
         assert self.late is not None, r.stdout[-2000:] + r.stderr
         return self
 
