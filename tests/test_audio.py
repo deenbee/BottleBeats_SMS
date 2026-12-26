@@ -1,5 +1,5 @@
 """Reproduce una demo entera en modo cancion y mide tempo, orden, afinacion y uso de los canales del PSG.
-Uso: python tests/test_audio.py 0..7 [salida.wav]    (variable REGION: Ntsc o Pal)"""
+Uso: python tests/test_audio.py 0..13 [salida.wav]    (variable REGION: Ntsc o Pal)"""
 import os
 import sys
 import wave
@@ -51,7 +51,7 @@ assert abs(bpm - song["bpm"]) < 0.25, bpm
 S = {k: SYM[k] for k in ("NOTE", "FX", "OUTL", "OUTH", "TIME", "STAGE", "INST")}
 cents = []
 for k, v in n.mem.items():
-    if k[:2] in ("v1", "v2") and v[S["STAGE"]] and not v[S["FX"]] and v[S["TIME"]] < 12 and not song["inst"][v[S["INST"]] // 8][7]:
+    if k[:2] in ("v1", "v2") and v[S["STAGE"]] and not v[S["FX"]] and v[S["TIME"]] < 12 and not (song["inst"] + songs.INST2)[v[S["INST"]] // 8][7]:
         per = v[S["OUTL"]] | v[S["OUTH"]] << 8
         cents.append(1200 * np.log2(CLK / (32 * per) / (440 * 2 ** ((36 + v[S["NOTE"]] - 69) / 12))))
 assert not cents or max(map(abs, cents)) < 20, max(map(abs, cents))

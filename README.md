@@ -14,7 +14,7 @@
 
 | | |
 | :---: | :---: |
-| <img src="docs/screenshots/note.png" width="384"><br>**TRK**: tracker view | <img src="docs/screenshots/syn.png" width="384"><br>**SYN**: 8 instruments |
+| <img src="docs/screenshots/note.png" width="384"><br>**TRK**: tracker view | <img src="docs/screenshots/syn.png" width="384"><br>**SYN**: 16 instruments |
 | <img src="docs/screenshots/song.png" width="384"><br>**SONG**: tempo, swing, copy/paste and pattern order | <img src="docs/screenshots/demo.png" width="384"><br>**DEMO**: built-in songs and controls |
 | <img src="docs/screenshots/game.png" width="384"><br>**GAME**: Bottle Shooter | <img src="docs/screenshots/mix.png" width="384"><br>**MIX**: volume, mute, solo and VU meters |
 | <img src="docs/screenshots/racer.png" width="384"><br>**GAME**: Bottle Racer | <img src="docs/screenshots/racer2.png" width="384"><br>Three landscapes |
@@ -23,10 +23,10 @@
 
 - 8 drum rows with accents, a bass and two synths, on a 16-step grid
 - 32 patterns of 1 to 16 steps, and songs of up to 128 positions
-- 8 editable instruments and 8 effects per step, 40 to 250 BPM, with swing
+- 16 editable instruments and 8 effects per step, 40 to 250 BPM, with swing
 - Mixer with volume, mute, solo and VU meter for all 11 tracks
 - The song is saved automatically in battery-backed cartridge RAM (one song at a time)
-- Eight demos and two games driven by your own song
+- Fourteen demos and two games driven by your own song
 - FM sound (YM2413) on consoles that have it, detected automatically. The PSG version is always available
 - Detects 60 Hz and 50 Hz consoles and corrects tempo and tuning
 
@@ -50,10 +50,10 @@ The pad has two buttons, so holding **1** and then pressing **2** replaces Selec
 |---|---|---|
 | SEQ | Add or remove the step | Drums: accent. Melody: note (up/down) and octave (left/right) |
 | TRK | Note, OFF, empty | Change note, instrument, effect or parameter |
-| SYN | Listen to the instrument | Change the value |
+| SYN | Listen to the instrument. Two pages: 0-7 and 8-F | Change the value |
 | MIX | Mute. Left / right: volume | |
 | SONG | COPY, PASTE, or end the song at that position | Change the value (left/right: by 8) |
-| DEMO | Load (asks to confirm). **Replaces the song in memory**. On SOUND CHIP: switch between PSG and FM | |
+| DEMO | Left / right: change page. Load (asks to confirm). **Replaces the song in memory**. On SOUND CHIP: switch between PSG and FM | |
 | GAME | Shooter: shoot (hold: every 8th note). Racer: accelerate | Racer: 1 brakes, down + 1 leaves |
 
 ## Sound
@@ -90,6 +90,16 @@ The last row of the DEMO tab, SOUND CHIP, switches between PSG and FM, and the c
 - The **FM** row in SYN picks the voice of each instrument: 1 to 15 are the voices built into the chip, 0 chooses one from the track and WAVE.
 - Envelopes, effects and volumes work as in PSG. Effect **W** picks one of four voices.
 - Songs saved with version 1.0 still load, with voice 0 on every instrument.
+
+### Instruments
+
+SYN shows them in two pages, 0-7 and 8-F: move the cursor past the edge to change page. Each demo brings its own 0-7. Loading a demo or an empty song resets 8-F to these sounds:
+
+| 8 | 9 | A | B | C | D | E | F |
+|---|---|---|---|---|---|---|---|
+| Sub bass | Slap bass | Electric piano | Organ | Bell | Strings | Flute | Distorted lead |
+
+On PSG they differ mostly in envelope, wave and vibrato. Songs saved before 1.2 still load and get these eight.
 
 ### Effects
 
@@ -140,7 +150,7 @@ python tests/test_fm.py
 python tests/test_fm.py 0
 ```
 
-`carga` checks each game under load. The number, 0 to 7, picks the demo. `REGION` can be `Ntsc` or `Pal`. `FM=0` emulates a console without the YM2413.
+`carga` checks each game under load. The number, 0 to 13, picks the demo. `REGION` can be `Ntsc` or `Pal`. `FM=0` emulates a console without the YM2413.
 
 ## Support the project
 
@@ -174,10 +184,10 @@ El control tiene dos botones: mantener **1** y después pulsar **2** reemplaza a
 |---|---|---|
 | SEQ | Poner o quitar el paso | Batería: acento. Melodía: nota (arriba/abajo) y octava (izquierda/derecha) |
 | TRK | Nota, OFF, vacío | Cambiar nota, instrumento, efecto o parámetro |
-| SYN | Escuchar el instrumento | Cambiar el valor |
+| SYN | Escuchar el instrumento. Hay dos páginas: 0-7 y 8-F | Cambiar el valor |
 | MIX | Silenciar. Izquierda / derecha: volumen | |
 | SONG | COPY, PASTE o terminar la canción en esa posición | Cambiar el valor (izquierda/derecha: de a 8) |
-| DEMO | Cargar (pide confirmar). **Reemplaza la canción en memoria**. En SOUND CHIP: cambiar entre PSG y FM | |
+| DEMO | Izquierda / derecha: cambiar de página. Cargar (pide confirmar). **Reemplaza la canción en memoria**. En SOUND CHIP: cambiar entre PSG y FM | |
 | GAME | Shooter: disparar. Racer: acelerar | Racer: 1 frena, abajo + 1 sale |
 
 ### Sonido FM
@@ -189,6 +199,12 @@ La última fila de la pestaña DEMO, SOUND CHIP, cambia entre PSG y FM, y la ele
 - La fila **FM** de SYN elige la voz de cada instrumento: de 1 a 15, las del chip; con 0 se elige sola según la pista y WAVE.
 - Las envolventes, los efectos y los volúmenes funcionan igual que en PSG. El efecto **W** elige entre cuatro voces.
 - Las canciones guardadas con la versión 1.0 siguen sirviendo, con la voz 0 en todos los instrumentos.
+
+### Instrumentos
+
+Son 16. Cada demo trae los suyos del 0 al 7. Al cargar una demo o una canción vacía, del 8 al F vuelven a estos: sub bass, bajo slap, piano eléctrico, órgano, campana, cuerdas, flauta y lead distorsionado. En PSG se distinguen sobre todo por la envolvente, la onda y el vibrato. Las canciones guardadas antes de la 1.2 siguen sirviendo y reciben estos ocho.
+
+Las 14 demos: techno, drum n bass, chiptune, synthwave, acid, house, cumbia, jefe final, reggaetón, synthpop, funk, trance, lo-fi y tango electrónico.
 
 ### Diferencias con la versión NES
 

@@ -44,7 +44,7 @@ assert all(a > b > 0 for a, b in zip(full, half) if a) and (full[1] and full[3] 
 check("volumen 0 calla", zero, [0] * 4)
 
 # vumetros con la demo mas cargada: suben, bajan a cero al parar, sin perder cuadros ni salir del vblank
-n = Sms().tab(-2).press("U", "U", "U", "A", "A").wait(20).tab(-2).wait(20)
+n = Sms().tab(-2).press(*"D" * 7, "A", "A").wait(20).tab(-2).wait(20)
 n.read("scr", "scr").press("T").poke("a_pos", [4]).wait(5).miss(True)
 for i in range(60):
     n.wait(6).read(f"v{i}", "vu", 11).read(f"p{i}", "vpk", 11)

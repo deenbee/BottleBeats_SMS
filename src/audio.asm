@@ -480,7 +480,7 @@ trig:
 @nr:
   ld (ix+NOTE),c
   ld a,(at_inst)
-  and 7
+  and 15
   add a,a
   add a,a
   add a,a

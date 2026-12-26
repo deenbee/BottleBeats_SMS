@@ -39,7 +39,7 @@ FX_WAV = 6
 FX_RND = 7
 FX_CUT = 8
 
-NDEMOS = 8                 ; mas de 8 no entra en la pantalla DEMO
+NDEMOS = 14                ; la pantalla DEMO muestra 8 filas por pagina: hasta 14 demos y la cancion vacia
 PATSIZE = 176
 ROWS = 24
 
@@ -105,6 +105,7 @@ cury:      .res 7
 last_note: .res 3
 last_inst: .res 3
 clip_ok:   .res 1
+dbank:     .res 1          ; banco de la demo que se carga
 
 .sram
 s_magic:   .res 4
@@ -113,13 +114,17 @@ s_swing:   .res 1
 s_len:     .res 1
 s_pad:     .res 1
 s_name:    .res 8
-s_inst:    .res 64         ; 8 instrumentos x 8 parametros
+s_inst0:   .res 64         ; instrumentos 0-7 como vienen en la cabecera (ver s_inst)
 s_plen:    .res 32         ; pasos de cada patron
 s_mix:     .res 11         ; atenuacion de cada pista, 0 = volumen maximo
            .res 5
 s_order:   .res 128
 s_pat:     .res 5632       ; 32 patrones x 176 bytes
 clip:      .res 176
+.org $9912                 ; despues de los records y la opcion de sonido
+i_mag:     .res 2
+.org $9920
+s_inst:    .res 128        ; 16 instrumentos x 8 parametros
 
 .code
 .org $0000
@@ -215,17 +220,22 @@ start:
   inc hl
   inc de
   djnz @mg
+  ld hl,(i_mag)            ; guardada antes de la 1.2: solo tiene 8 instrumentos
+  ld de,$3631              ; "16"
+  or a
+  sbc hl,de
+  call nz,inst_init
   jr @ok
 @nosong:
   xor a
   call load_demo
 @ok:
   call all_dirty
+  in a,(VCTRL)             ; descarta el aviso acumulado: si no, interrumpe a mitad de cuadro
   ld a,$A0                 ; interrupcion de cuadro, pantalla apagada hasta el primer dibujo
   out (VCTRL),a
   ld a,$81
   out (VCTRL),a
-  in a,(VCTRL)
   ei
   jp main
 
@@ -1070,9 +1080,9 @@ u_note:
   add hl,de
   dec a
   jr nz,@f2
-  ld a,(hl)                ; instrumento 0-7
+  ld a,(hl)                ; instrumento 0-15
   add a,b
-  and 7
+  and 15
   ld e,a
   ld a,(hl)
   and $F0
@@ -1173,8 +1183,15 @@ u_syn:
   ld a,(pad)
   and B_B
   jr nz,@edit
-  ld bc,7*256+8
+  ld a,(curx+2)
+  push af
+  ld bc,15*256+8
   call move
+  pop af
+  ld hl,curx+2
+  xor (hl)
+  and 8
+  call nz,page_dirty       ; paso a los otros 8 instrumentos
   ld a,(new)
   rla
   jr nc,@dirty
@@ -1407,8 +1424,26 @@ u_demo:
   jr z,@a
   xor a
   ld (confirm),a
+  ld a,(cury+4)
+  push af
   ld bc,NDEMOS+1
   call move
+  ld hl,cury+4
+  ld a,(new)
+  and B_L+B_R
+  jr z,@ud
+  ld a,(hl)                ; izquierda o derecha: la otra pagina
+  xor 8
+  cp NDEMOS+1
+  jr nz,@pg
+  dec a                    ; frente a la fila 7 esta la opcion de sonido
+@pg:
+  ld (hl),a
+@ud:
+  pop af
+  xor (hl)
+  and 8
+  call nz,page_dirty
   ld a,1
   ld (dirty+13),a
   ret
@@ -1443,6 +1478,28 @@ u_demo:
   ld (confirm),a
   jp all_dirty
 
+page_dirty:                ; redibuja las filas 3 a 22
+  ld hl,dirty+3
+  ld b,20
+@l:
+  ld (hl),1
+  inc hl
+  djnz @l
+  ret
+
+; los 16 instrumentos: 0-7 de la cabecera de la cancion y 8-15 de fabrica
+inst_init:
+  ld hl,s_inst0
+  ld de,s_inst
+  ld bc,64
+  ldir
+  ld hl,def_inst
+  ld bc,64
+  ldir
+  ld hl,$3631
+  ld (i_mag),hl
+  ret
+
 ; Carga la demo A (NDEMOS = cancion vacia) en la RAM con bateria
 load_demo:
   push af
@@ -1461,6 +1518,11 @@ load_demo:
   ld bc,5631
   ld (hl),a
   ldir
+  pop af
+  push af
+  ld hl,demo_b
+  rst $08
+  ld (dbank),a
   pop af
   push af
   ld hl,demo_ptr
@@ -1485,16 +1547,17 @@ load_demo:
   dec a
   jr nz,@pat
 @end:
+  call inst_init
   ld hl,magic
   ld de,s_magic
   ld bc,4
   ldir
   ret
-; BC bytes del banco 2 (HL) a la RAM con bateria (DE): las dos usan el slot 2
+; BC bytes del banco de la demo (HL) a la RAM con bateria (DE): las dos usan el slot 2
 @copy:
   push de
   push bc
-  ld a,2
+  ld a,(dbank)
   call rom_on
   ld de,tmpat
   ldir
@@ -1917,13 +1980,27 @@ step_kind:
   or 1
   ret
 
-; nombre de la fila tmp1 en la columna 2 y aviso de silencio
+; nombre de la fila tmp1 en la columna 2, con su color, o gris y con aviso si esta en silencio
 lane_label:
   ld a,(tmp1)
   call is_muted
-  jr z,@w
-  ld a,GRAY
+  jr nz,@w
+  ld (col),a               ; lo que siga en la linea va en blanco
+  ld a,(tmp1)
+  add a,a
+  add a,a
+  ld hl,lane_tiles
+  rst $08
+  ex de,hl
+  ld a,2
+  call at_x
+  ex de,hl
+  ld bc,4
+  ldir
+  ex de,hl
+  ret
 @w:
+  ld a,GRAY
   ld (col),a
   ld a,(tmp1)
   add a,a
@@ -1939,9 +2016,6 @@ lane_label:
   inc de
   call putc
   djnz @nm
-  ld a,(tmp1)
-  call is_muted
-  ret z
   ld a,RED
   ld (col),a
   ld a,27
@@ -2136,7 +2210,12 @@ b_syn:
   ld a,1
   call at_x
   ld de,t_inst
-  jp puts
+  ld a,(curx+2)
+  rrca
+  rrca
+  rrca
+  and 1
+  jp puts_n
 @1:
   cp 22
   jr nz,@2
@@ -2173,6 +2252,13 @@ b_syn:
   jr nz,@p
   ld a,4
 @p:
+  ld b,a
+  ld a,(curx+2)            ; pagina: instrumentos 0-7 o 8-15
+  and 8
+  add a,a
+  add a,a
+  add a,a
+  add a,b
   ld hl,s_inst
   rst $08
   ex de,hl
@@ -2301,14 +2387,35 @@ b_song:
 b_demo:
   sub 3
   ret c
-  cp 9
-  jr nc,@msg
+  cp 8
+  jr c,@name
+  jr nz,@msg
+  ld a,GRAY
+  ld (col),a
+  ld de,t_page
+  ld a,(cury+4)
+  rrca
+  rrca
+  rrca
+  and 1
+  call skipstr
+  ld a,3
+  call at_x
+  jp puts
+@name:
+  ld b,a
+  ld a,(cury+4)
+  and 8
+  add a,b
+  cp NDEMOS+1
+  ret z
   ld de,t_demo
   call skipstr
   ld a,3
   call at_x
   jp puts
 @msg:
+  cp 9
   jr nz,@msg2
   ld de,t_chip
   ld a,3
@@ -2535,6 +2642,7 @@ under:
 
 s_syn:
   ld a,(curx+2)
+  and 7
   ld b,a
   add a,a
   add a,b
@@ -2603,6 +2711,13 @@ s_song:
 
 s_demo:
   ld a,(cury+4)
+  cp NDEMOS+1
+  ld b,9                   ; la opcion de sonido
+  jr z,@y
+  and 7
+  ld b,a
+@y:
+  ld a,b
   call times8
   add a,24
   ld d,a
@@ -2669,6 +2784,26 @@ irq:
   ld a,$FF
   ld (palq),a
 @nopal:
+  ; trama del fondo: se ve en las pestanas y queda negra dentro de los juegos
+  ld a,(rmode)
+  or a
+  jr nz,@nowv              ; la carrera usa ese color para otra cosa
+  ld a,15
+  out (VCTRL),a
+  ld a,$C0
+  out (VCTRL),a
+  ld a,(scr)
+  cp 5
+  ld a,$10
+  jr nz,@wv
+  ld a,(g_mode)            ; el menu de GAME cuenta como pestana
+  or a
+  ld a,$10
+  jr z,@wv
+  xor a
+@wv:
+  out (VDATA),a
+@nowv:
   ; lineas de texto
   ld de,(lb0)
   ld a,d

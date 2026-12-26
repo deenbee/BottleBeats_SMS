@@ -18,6 +18,7 @@ CLK = dict(ntsc=3579545, pal=3546893)      # reloj del Z80 y del PSG
 FPS = {k: v / (228 * n) for (k, v), n in zip(CLK.items(), (262, 313))}
 BANK = 0x4000
 FX = "-ASVRPDNC"
+DEMOBANKS = [2, 5, 6, 7]
 WAVE = [2, 1, 0, 1]                        # duty de la NES (12, 25, 50, 75%) -> onda: 0 square 1 pluck 2 buzz 3 octave
 NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
@@ -41,10 +42,10 @@ def cells(text, track):
         if t == "=":
             n[s] = 1
             continue
-        m = re.fullmatch(r"([A-G]#?\d\+?):(\d)(?:/(\w)(\w\w))?", t)
+        m = re.fullmatch(r"([A-G]#?\d\+?):([0-9A-F])(?:/(\w)(\w\w))?", t)
         assert m, t
         n[s] = note_value(m.group(1), track)
-        i[s] = int(m.group(2)) | ((FX.index(m.group(3)) if m.group(3) else 0) << 4)
+        i[s] = int(m.group(2), 16) | ((FX.index(m.group(3)) if m.group(3) else 0) << 4)
         p[s] = int(m.group(4), 16) if m.group(4) else 0
         if m.group(3) == "D":
             p[s] = WAVE[p[s] & 3]
@@ -66,13 +67,17 @@ def pattern(d):
     return out
 
 
+def inst_bytes(insts, voices):
+    """El PSG no tiene duty: ver WAVE."""
+    return sum((i[:4] + [WAVE[i[4]] | f << 4, 0] + i[6:] for i, f in zip(insts, voices)), [])
+
+
 def song_bytes(s):
     pats = [pattern(p) for p in s["patterns"]]
     order = [o - 1 for o in s["order"]]
     assert max(order, default=0) < max(len(pats), 1)
     head = list(b"BBS1") + [s["bpm"], s["swing"], len(order), 0] + list(s["name"].encode().ljust(8)[:8])
-    inst = [i[:4] + [WAVE[i[4]] | f << 4, 0] + i[6:] for i, f in zip(s["inst"], s.get("fm", [0] * 8))]      # el PSG no tiene duty: ver WAVE
-    head += sum(inst, []) + [16] * 32 + [0] * 16 + order + [0] * (128 - len(order))
+    head += inst_bytes(s["inst"], s.get("fm", [0] * 8)) + [16] * 32 + [0] * 16 + order + [0] * (128 - len(order))
     assert len(head) == 256
     return head + sum(pats, []), len(pats)
 
@@ -147,33 +152,36 @@ def gen(race):
         o += [f"{k}:\n", word_rows(v)]
     empty = dict(name="EMPTY", bpm=125, swing=0, inst=songs.TECHNO["inst"], patterns=[], order=[1])
     allsongs = [song_bytes(s) for s in songs.SONGS + [empty]]
-    bank, pos = b"", []
+    assert len(songs.SONGS) <= 14 and len(songs.TITLES) == len(allsongs)
+    banks, pos = [b""], []                       # cada cancion entera en un banco
     for b, n in allsongs:
-        pos.append((0x8000 + len(bank), n))
-        bank += bytes(b)
-    assert len(bank) <= BANK, len(bank)
-    o += ["demo_ptr:\n", word_rows(p for p, _ in pos), "demo_n:\n", byte_rows(n for _, n in pos)]
+        if len(banks[-1]) + len(b) > BANK:
+            banks.append(b"")
+        pos.append((0x8000 + len(banks[-1]), n, DEMOBANKS[len(banks) - 1]))
+        banks[-1] += bytes(b)
+    o += ["demo_ptr:\n", word_rows(p[0] for p in pos), "demo_n:\n", byte_rows(p[1] for p in pos),
+          "demo_b:\n", byte_rows(p[2] for p in pos), "def_inst:\n", byte_rows(inst_bytes(songs.INST2, songs.FM2))]
     o.append("t_demo:\n" + "".join(f'  .byte "{t}",0\n' for t in songs.TITLES))
-    return "".join(o), bank
+    return "".join(o), banks
 
 
 def main():
     race = mkrace.build()
     bg, spr, ui = mkchr.build()
     race[3].update(ui, UI_BG=len(bg), UI_SPR=len(spr))
-    race[4].update(ui_bgpal=mkchr.BGPAL, ui_spal=mkchr.SPPAL)
+    race[4].update(ui_bgpal=mkchr.BGPAL, ui_spal=mkchr.SPPAL, lane_tiles=mkchr.LANETILES)
     text, demos = gen(race)
     src = sorted(x for x in os.listdir(os.path.join(ROOT, "src")) if x.endswith(".asm"))
     # firma de la version: cambia con cualquier cambio de codigo, datos o graficos
     crc = zlib.crc32((text + "".join(open(os.path.join(ROOT, "src", x), encoding="utf-8").read() for x in src)).encode())
-    crc = zlib.crc32(bg + spr + race[0] + demos, crc)
+    crc = zlib.crc32(bg + spr + race[0] + b"".join(demos), crc)
     os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
     with open(os.path.join(ROOT, "build", "gen.asm"), "w", newline="\n") as f:
         f.write(text + f"BUILD = {crc & 0xFFFF or 1}\n")
     a = asmz80.assemble(os.path.join(ROOT, "src", "main.asm"))
-    # bancos de 16 KB: 0-1 codigo, 2 demos, 3 graficos de la interfaz, 4 graficos de la carrera
-    rom = bytearray(bytes(a.out) + b"".join(b.ljust(BANK, b"\xff") for b in (demos, bg + spr, race[0])))
-    assert len(rom) == 5 * BANK
+    # bancos de 16 KB: 0-1 codigo, 2 demos, 3 graficos de la interfaz, 4 graficos de la carrera, 5-7 mas demos
+    rom = bytearray(bytes(a.out) + b"".join(b.ljust(BANK, b"\xff") for b in (demos[0], bg + spr, race[0], *demos[1:])))
+    assert len(rom) == (4 + len(demos)) * BANK
     rom = rom.ljust(8 * BANK, b"\xff")
     # cabecera de Sega: suma de comprobacion de los 128 KB sin la cabecera, region SMS export
     rom[0x7FF0:0x8000] = b"TMR SEGA" + bytes(8)
@@ -186,7 +194,7 @@ def main():
         for k, v in sorted(a.sym.items(), key=lambda x: x[1]):
             f.write(f"{v:04X} {k}\n")
         f.write("".join(f"{v:04X} psgout{i}\n" for i, v in enumerate(a.psg)))
-    print(f"{path}: {len(rom)} bytes, {sum(a.used)} de 32752 bytes de codigo y tablas, demos {len(demos)} de {BANK}")
+    print(f"{path}: {len(rom)} bytes, {sum(a.used)} de 32752 bytes de codigo y tablas, demos {[len(d) for d in demos]} de {BANK}")
     print("fin de RAM $%04X, fin de RAM con bateria $%04X" % (a.pc["ram"], a.pc["sram"]))
 
 

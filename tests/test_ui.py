@@ -76,6 +76,21 @@ check("patron de 8 pasos", {m[f"s{k}"][0] for k in range(60)}, set(range(8)))
 check("patron encolado", (m["sig"][0], m["ya"][0]), (1, 1))
 check("silencio al parar", ([m[f"vol{i}"][0] for i in range(3)], m["noise"][0], m["play"][0]), ([0, 0, 0], 0, 0))
 
+# 16 instrumentos en dos paginas
+n = Sms().tab(2).read("i", "s_inst", 128).press("L").read("x", "curx", 3).press("B+U").read("i2", "s_inst", 128)
+n.tab(-1).press("R", "B+D").read("cel", P + 32 + 16, 1).read("li", "last_inst", 1).run()
+m = n.mem
+dif = [k for k in range(128) if m["i"][k] != m["i2"][k]]
+check("instrumentos 8-F de fabrica", (m["i"][64], m["i"][67], m["i"][68] >> 4, m["i"][124] >> 4), (0, 15, 13, 15))
+check("la segunda pagina edita el instrumento F", (m["x"][2], dif), (15, [120]))
+check("el tracker llega al F", (m["cel"][0] & 15, m["li"][0]), (15, 15))
+
+# las 14 demos, en dos paginas
+n = Sms().tab(-2).press("R").read("a", "cury", 5).press("A", "A").wait(20).read("bpm", "s_bpm").read("nom", "s_name", 8)
+n.press("L").read("b", "cury", 5).press(*"D" * 7).press("R").read("c", "cury", 5).press("U", "A", "A").wait(20).read("bpm2", "s_bpm").run()
+m = n.mem
+check("pagina 2 de demos", ([m[k][4] for k in "abc"], m["bpm"][0], m["nom"], m["bpm2"][0]), ([8, 0, 14], 94, b"PERREO  ", 120))
+
 # guardado: editar, apagar y volver a encender
 forget("guardado")
 Sms().press("D", "R", "A").wait(10).run(save="guardado")
@@ -89,3 +104,8 @@ n.wait(60).read("scr", "scr").read("cur", "cury", 7).read("paso", P, 16).read("s
 m = n.mem
 check("estado de otra version: reinicia", (m["antes"][0], m["scr"][0], sum(m["cur"]), m["paso"][1] & 2), (5, 0, 0, 2))
 check("firma repuesta", m["sig"][0] | m["sig"][1] << 8, SYM["BUILD"])
+
+# la trama del fondo se ve en las pestanas y queda negra dentro de los juegos
+n = Sms().wait(20).read_palette("seq").tab(-1).wait(5).read_palette("menu").press("A").wait(30).read_palette("juego")
+n.tab(-1).wait(5).read_palette("demo").run()
+check("trama solo en las pestanas", [n.mem[k][15] for k in ("seq", "menu", "juego", "demo")], [16, 16, 0, 16])

@@ -14,12 +14,18 @@ F = _NES.split()                                # fuente 5x7 por columnas, ASCII
 rgb = lambda r, g, b: r | g << 2 | b << 4       # 2 bits por componente
 
 # color de fondo: 0 negro 1 gris 2 rojo 3 blanco 4 verde 5 amarillo 6 gris oscuro 7 naranja 8 celeste 9 violeta
-#                 10-12 brillo de naranja, celeste y violeta, 13 rojo oscuro, 14 celda
+#                 10-12 brillo de naranja, celeste y violeta, 13 rojo oscuro, 14 celda, 15 trama del fondo (negra dentro de los juegos)
 BGPAL = [rgb(0, 0, 0), rgb(2, 2, 2), rgb(3, 1, 1), rgb(3, 3, 3), rgb(0, 3, 0), rgb(3, 3, 0), rgb(1, 1, 1), rgb(3, 1, 0),
-         rgb(0, 2, 3), rgb(2, 1, 3), rgb(3, 3, 1), rgb(2, 3, 3), rgb(3, 2, 3), rgb(2, 0, 0), rgb(1, 1, 2), 0]
+         rgb(0, 2, 3), rgb(2, 1, 3), rgb(3, 3, 1), rgb(2, 3, 3), rgb(3, 2, 3), rgb(2, 0, 0), rgb(1, 1, 2), rgb(0, 0, 1)]
 # sprites: 0 transparente y las cuatro paletas de 3 colores de la NES en fila
 SPPAL = [0, rgb(1, 2, 3), rgb(3, 3, 3), rgb(0, 3, 1), rgb(3, 1, 3), rgb(3, 3, 3), rgb(3, 3, 0),
          rgb(1, 3, 0), rgb(0, 2, 0), rgb(3, 3, 3), rgb(2, 1, 0), rgb(3, 3, 3), rgb(3, 0, 0), 0, 0, 0]
+
+
+# nombre y color de cada pista; los synths y el bajo repiten el de sus notas en la grilla
+LANES = (("KICK", 2), ("SNAR", 5), ("HATC", 4), ("HATO", 4), ("CLAP", 12), ("TOM ", 10), ("PERC", 11), ("SMPL", 3),
+         ("BASS", 7), ("SYN1", 8), ("SYN2", 9))
+LANETILES = []                                  # los 4 tiles de cada nombre, lo llena build()
 
 
 def glyph(h, color):
@@ -75,6 +81,11 @@ def vu(color, knob):
     return p
 
 
+def weave(px):
+    """Trama fina del fondo: ocupa todo lo que era negro, tambien detras de las letras."""
+    return [[c or (15 if y % 2 == 0 and x % 2 == y // 2 % 2 else 0) for x, c in enumerate(r)] for y, r in enumerate(px)]
+
+
 def enc(px):
     """Modo 4: cuatro planos por linea."""
     return bytes(sum((px[y][x] >> b & 1) << (7 - x) for x in range(8)) for y in range(8) for b in range(4))
@@ -96,7 +107,23 @@ def build():
     add("M_NOTE", sum((cell("note", 8, c, c + 3) for c in (7, 8, 9)), []))
     add("T_LINE", [[[0] * 8] * 3 + [[1] * 8] + [[0] * 8] * 4])
     add("VU_OFF", [vu(c, k) for k in (0, 1) for c in (6, 4, 5, 2, 3)])       # apagado, verde, amarillo, rojo, pico
-    assert len(bg) <= 256
+    fonts = {3: 0, 2: 128}                        # blanco y rojo ya estan completos
+    seen = {}
+    LANETILES.clear()
+    for name, color in LANES:
+        for ch in name:
+            i = ord(ch) - 32
+            if ch == " ":
+                t = 0
+            elif color in fonts:
+                t = fonts[color] + i
+            else:
+                if (ch, color) not in seen:
+                    seen[ch, color] = len(bg)
+                    bg.append(glyph(F[i], color))
+                t = seen[ch, color]
+            LANETILES.append(t)
+    assert len(bg) <= 256, len(bg)
 
     box = ["xxxxxxxx"] + ["x      x"] * 6 + ["xxxxxxxx"]
     canon = (["", "", "", "", "   xxxxx", "  xxxxxx", " xxxxxxx", " xxxxxxx"],
@@ -132,4 +159,4 @@ def build():
         *[art(c, 1) for c in canon],                                                                                # 29 canon triple
         art(under, 0), art(arrow, 0), art(box, 1),                                                              # 32, 33, 34
     ]
-    return b"".join(map(enc, bg)), b"".join(map(enc, sp)), con
+    return b"".join(enc(weave(t)) for t in bg), b"".join(map(enc, sp)), con

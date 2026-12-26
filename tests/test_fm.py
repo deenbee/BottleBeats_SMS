@@ -1,5 +1,5 @@
 """Prueba el sonido FM (YM2413): deteccion, opcion PSG/FM, afinacion y bateria de cada demo.
-Uso: python tests/test_fm.py [0..7]    sin numero prueba la interfaz    (variable REGION: Ntsc o Pal)"""
+Uso: python tests/test_fm.py [0..13]    sin numero prueba la interfaz    (variable REGION: Ntsc o Pal)"""
 import os
 import sys
 

@@ -49,7 +49,7 @@ t_help:  .byte "2:STEP  1+UP:ACCENT  1:MUTE",0
          .byte "1+2:PLAY  HOLD 1+2 L/R:TABS",0
 help_game: .byte 7,5,7,8
 t_trk:   .byte "   BASS     SYN1     SYN2",0
-t_f0:    .byte "NOTE",0,"INSTRUMENT 0-7",0
+t_f0:    .byte "NOTE",0,"INSTRUMENT 0-F",0
 t_fx:    .byte "NO EFFECT",0
          .byte "A ARPEGGIO  XY=SEMITONES",0
          .byte "S SLIDE  XY=SPEED",0
@@ -59,7 +59,7 @@ t_fx:    .byte "NO EFFECT",0
          .byte "W WAVE  Y=0-3",0
          .byte "N RANDOM NOTE  Y=RANGE 0-7",0
          .byte "C CUT  XY=FRAMES",0
-t_inst:  .byte "INST   0  1  2  3  4  5  6  7",0
+t_inst:  .byte "INST   0  1  2  3  4  5  6  7",0,"INST   8  9  A  B  C  D  E  F",0
 t_syn:   .byte "0=FAST  F=SLOW",0,"0=FAST  F=SLOW",0,"LEVEL AFTER DECAY",0
          .byte "INSTRUMENT VOLUME",0,"0=SQR 1=PLUCK 2=BUZZ 3=OCT",0
          .byte "WAVE CHANGE EVERY N FRAMES",0,"VIBRATO DEPTH",0,"FINE TUNE UP",0
@@ -73,6 +73,7 @@ t_inpat: .byte "IN PAT ",0
 t_tool:  .byte "PATTERN ",0,"COPY PASTE ",0
 t_tmsg:  .byte 0,"COPIED",0,"PASTED",0
 t_hz:    .byte "60 HZ",0,"50 HZ",0
+t_page:  .byte "PAGE 1 OF 2  L/R: CHANGE",0,"PAGE 2 OF 2  L/R: CHANGE",0
 t_conf:  .byte "THE SONG IN MEMORY IS REPLACED",0
          .byte "SURE? PRESS 2 AGAIN",0
          .byte "LOADED! PRESS PAUSE TO PLAY",0
