@@ -1,0 +1,214 @@
+"""Los que cruzan los cuartos de Bottle Shooter, de a uno y por turno: el de rastas y auriculares, con la panza fuera
+de la remera; una chica de pollera y auriculares; un hombre que pasea al perro, y un nene corriendo.
+
+24x48 puntos, van hacia la derecha: el cuerpo (24x32) y dos posiciones de piernas (24x16). El perro, 24x16 mas adelante.
+"""
+import sys
+
+import numpy as np
+
+from mkchr import enc, rgb
+
+# colores de los sprites que el juego no usa, solo mientras se ve un cuarto; cada uno trae los suyos. La piel es el 10
+OUT, HAIR, SHIRT, PANTS, PHONE, SHOE, SKIN = 5, 9, 11, 13, 14, 15, 10
+COLORS = [{OUT: (0, 0, 0), HAIR: (1, 1, 0), SHIRT: (1, 1, 2), PANTS: (0, 1, 1), PHONE: (2, 2, 2), SHOE: (1, 1, 1)},
+          {OUT: (0, 0, 0), HAIR: (1, 0, 0), SHIRT: (2, 1, 1), PANTS: (1, 0, 1), PHONE: (2, 2, 2), SHOE: (1, 1, 1)},
+          {OUT: (0, 0, 0), HAIR: (1, 1, 1), SHIRT: (0, 1, 1), PANTS: (1, 0, 0), PHONE: (2, 2, 1), SHOE: (1, 1, 0)},
+          {OUT: (0, 0, 0), HAIR: (1, 0, 0), SHIRT: (2, 2, 1), PANTS: (0, 1, 1), PHONE: (1, 1, 2), SHOE: (2, 2, 2)}]
+Y, X = np.mgrid[0:48, 0:24]
+
+
+def oval(x, y, rx, ry):
+    return ((X - x) / rx) ** 2 + ((Y - y) / ry) ** 2 <= 1
+
+
+def line(x0, y0, x1, y1, r):
+    t = np.clip(((X - x0) * (x1 - x0) + (Y - y0) * (y1 - y0)) / ((x1 - x0) ** 2 + (y1 - y0) ** 2), 0, 1)
+    return (X - x0 - t * (x1 - x0)) ** 2 + (Y - y0 - t * (y1 - y0)) ** 2 <= r * r
+
+
+def outline(p):
+    m = p > 0
+    q = np.pad(m, 1)
+    near = q[:-2, 1:-1] | q[2:, 1:-1] | q[1:-1, :-2] | q[1:-1, 2:]
+    p[near & ~m] = OUT
+    return p
+
+
+def body():
+    p = np.zeros((48, 24), int)
+    p[oval(10.5, 24, 8, 8)] = SHIRT
+    p[oval(13.5, 26, 9, 5.4) & (Y >= 24)] = OUT                             # panza, con su borde y el de la remera
+    p[oval(13.5, 25.6, 8.4, 5) & (Y >= 25)] = SKIN
+    p[27:29, 19] = OUT                                                      # ombligo
+    for x, y in ((9, 22), (5.5, 23), (2, 20)):                              # rastas sobre la espalda, de a una
+        p[line(9, 5, x, y, 2.1)] = OUT
+        p[line(9, 5, x, y, 1.1)] = HAIR
+    for y in (12, 15, 18):
+        p[y, 2:10] = np.where(p[y, 2:10] == HAIR, OUT, p[y, 2:10])
+    p[oval(12.5, 9.5, 5.6, 6)] = SKIN
+    p[oval(11, 6.5, 6.6, 5) & ((Y < 6) | (X < 10))] = HAIR
+    for x, y in ((7, 5), (9, 3), (12, 3), (15, 4), (6, 9), (8, 11), (11, 5), (14, 5)):
+        p[y, x] = OUT
+    p[8:10, 16] = OUT                                                       # ojo
+    p[13, 15:18] = OUT                                                      # boca
+    p[10:12, 18] = SKIN
+    p[line(10, 2, 13, 1, .9) | line(8, 4, 10, 2, .9) | line(8, 4, 9, 8, .9)] = PHONE   # vincha
+    p[oval(10, 10, 2.8, 3.2)] = PHONE
+    p[oval(10, 10, 1.2, 1.6)] = OUT
+    p[line(11, 20, 11, 26, 2.7)] = OUT                                        # brazo
+    p[line(11, 20, 11, 23, 1.8)] = SHIRT
+    p[line(11, 25, 13, 28, 1.6)] = SKIN
+    p[31:] = 0
+    return outline(p)[:32]
+
+
+def legs(step):
+    p = np.zeros((48, 24), int)
+    if step:
+        p[line(10, 31, 6, 42, 2.8)] = PANTS
+        p[line(13, 31, 17, 42, 2.8)] = PANTS
+        p[line(4, 45, 8, 45, 1.3)] = SHOE
+        p[line(16, 45, 21, 45, 1.3)] = SHOE
+    else:
+        p[line(11, 31, 11, 42, 3.8)] = PANTS
+        p[line(10, 45, 15, 45, 1.3)] = SHOE
+        p[36:43, 12] = OUT
+    p[:32] = 0
+    q = outline(p)
+    return q[32:]
+
+
+def head(p, x, y, hair):
+    """Cabeza de perfil, con ojo y boca."""
+    p[oval(x, y, 4.6, 5.2)] = SKIN
+    p[y:y + 2, x + 4:x + 6] = SKIN
+    p[hair & oval(x - .5, y - 1, 5.6, 5.6)] = HAIR
+    p[y - 1:y + 1, x + 3] = OUT
+    p[y + 3, x + 2:x + 5] = OUT
+
+
+def girl_body():
+    p = np.zeros((48, 24), int)
+    p[line(8, 9, 5, 21, 2.6)] = HAIR                                        # pelo largo
+    p[line(7, 12, 6, 21, .5)] = OUT
+    head(p, 11, 9, (Y < 6) | (X < 9))
+    p[line(8, 3, 13, 3, .9) | line(8, 3, 8, 8, .8)] = PHONE
+    p[oval(8.5, 9.5, 2.3, 2.8)] = PHONE
+    p[oval(8.5, 9.5, .9, 1.2)] = OUT
+    p[(Y >= 16) & (Y < 26) & (abs(X - 11) <= 3.6 - (Y > 21) * .8)] = SHIRT
+    p[(Y >= 25) & (Y < 32) & (abs(X - 11) <= 3 + (Y - 25) * .75)] = PANTS   # pollera
+    p[25, 8:15] = OUT
+    p[line(10, 18, 11, 23, 1.9)] = OUT
+    p[line(10, 18, 10.5, 21, 1.1)] = SHIRT
+    p[line(10.5, 23, 15, 25, 1.1)] = SKIN
+    return outline(p)[:32]
+
+
+def girl_legs(step):
+    p = np.zeros((48, 24), int)
+    for a, b in (((9, 5), (13, 17)) if step else ((11, 11),)):
+        p[line(a, 34, b, 43, 1.5)] = SKIN
+        p[line(b, 45, b + 3, 45, 1.2)] = SHOE
+    p[(Y < 36) & (abs(X - 11) <= 3 + (Y - 25) * .75)] = PANTS
+    p[33:36, 11] = OUT
+    p[:32] = 0
+    return outline(p)[32:]
+
+
+def man_body():
+    p = np.zeros((48, 24), int)
+    head(p, 11, 9, (Y < 6) | (X < 8))
+    p[line(7, 4, 15, 4, 1.7)] = SHIRT                                       # gorra
+    p[5, 14:20] = SHIRT
+    p[oval(8, 9.5, 1.1, 1.6)] = SKIN
+    p[oval(12.5, 12.5, 3, 2) & (Y > 12)] = HAIR                             # barba
+    p[(Y >= 16) & (Y < 32) & (abs(X - 10.5) <= 4.8)] = SHIRT
+    p[17:32, 14] = OUT
+    p[line(10, 19, 13, 25, 2.2)] = OUT
+    p[line(10, 19, 12, 23, 1.4)] = SHIRT
+    p[line(13, 25, 18, 25, 1.3)] = SKIN
+    p[line(19, 26, 23, 31, .6)] = PHONE                                     # correa
+    q = outline(p)
+    q[line(19, 26, 23, 31, .6)] = PHONE
+    return q[:32]
+
+
+def dog(step):
+    p = np.zeros((48, 24), int)
+    p[line(6, 38, 13, 38, 2.9)] = PHONE
+    p[line(14, 37, 17, 34, 2)] = PHONE
+    p[oval(18, 34, 3, 2.6) | line(19, 35, 22, 35, 1)] = PHONE
+    p[line(3, 37, 1, 33, .8)] = PHONE                                       # cola
+    p[line(16, 33, 15, 36, .9)] = SHOE                                      # oreja
+    p[oval(8, 37, 2.6, 1.8)] = SHOE                                         # mancha
+    for a, b in (((5, 3), (7, 8), (13, 11), (14, 17)) if step else ((5, 5), (7, 8), (13, 12), (14, 14))):
+        p[line(a, 40, b, 45, .9)] = PHONE
+    p[33, 19] = p[34, 22] = OUT
+    p[:32] = 0
+    q = outline(p)
+    q[line(0, 32, 14, 35, .6) & (q == 0)] = PHONE                           # sigue la correa
+    return q[32:]
+
+
+def kid_body():
+    p = np.zeros((48, 24), int)
+    head(p, 12, 19, (Y < 17) | (X < 9))
+    p[oval(11, 15.5, 6, 3.6) & (Y < 17)] = PHONE                            # gorra con visera
+    p[16, 13:20] = PHONE
+    p[(Y >= 25) & (Y < 32) & (abs(X - 10 - (31 - Y) * .2) <= 3.6)] = SHIRT
+    p[(Y == 28) & (p == SHIRT)] = PHONE
+    p[line(10, 27, 6, 29, 1.2) | line(13, 27, 17, 29, 1.2)] = SKIN          # brazos de corredor
+    p[line(17, 29, 18, 26, 1)] = SKIN
+    return outline(p)[:32]
+
+
+def kid_legs(step):
+    p = np.zeros((48, 24), int)
+    if step:
+        p[line(9, 34, 5, 38, 1.7) | line(12, 34, 16, 38, 1.7)] = PANTS
+        p[line(5, 39, 2, 41, 1.1) | line(16, 39, 18, 43, 1.1)] = SKIN
+        p[line(1, 40, 1, 43, 1.1) | line(18, 45, 21, 45, 1.2)] = SHOE
+    else:
+        p[line(10, 34, 11, 38, 2.6)] = PANTS
+        p[line(11, 39, 10, 43, 1.2)] = SKIN
+        p[line(10, 45, 13, 45, 1.2)] = SHOE
+    p[(Y < 35) & (abs(X - 10) <= 3.4)] = PANTS
+    p[:32] = 0
+    return outline(p)[32:]
+
+
+# cuerpo, piernas y perro; velocidad en medios puntos por cuadro
+CAST = [((body(), legs(1), legs(0)), 1), ((girl_body(), girl_legs(1), girl_legs(0)), 1),
+        ((man_body(), legs(1), legs(0), dog(1), dog(0)), 1), ((kid_body(), kid_legs(1), kid_legs(0)), 2)]
+SLOT = 36                                       # lugar en la memoria de video: el del que mas tiles usa
+
+
+def build(base):
+    """base: direccion del primer tile en su banco. Devuelve (tiles, tabla de 4 bytes por personaje, colores de cada uno)."""
+    t, tab, pal = b"", [], []
+    for (parts, speed), colors in zip(CAST, COLORS):
+        at, n = base + len(t), 0
+        for part in parts:
+            t += b"".join(enc(part[y:y + 8, x:x + 8]) for y in range(0, part.shape[0], 8) for x in range(0, 24, 8))
+            n += part.size // 64
+        tab += [at & 255, at >> 8, n, speed]
+        pal += [v for k, c in colors.items() for v in (0x10 | k, rgb(*c))]
+    return t, tab, pal
+
+
+if __name__ == "__main__":                      # vista: python tools/walker.py vista.png
+    from PIL import Image
+    view = []
+    for (parts, _), colors in zip(CAST, COLORS):
+        lut = np.full((16, 3), 40)
+        lut[SKIN] = 170, 85, 0
+        for k, c in colors.items():
+            lut[k] = np.array(c) * 85
+        for f in (1, 2):
+            im = np.vstack([parts[0], parts[f]])
+            if len(parts) > 3:
+                im = np.hstack([im, np.vstack([np.zeros((32, 24), int), parts[f + 2]])])
+            view += [lut[im], lut[np.zeros((48, 3), int)]]
+    v = np.hstack(view).astype("u1")
+    Image.fromarray(v).resize((v.shape[1] * 6, 288), 0).save(sys.argv[1])

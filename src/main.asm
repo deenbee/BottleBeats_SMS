@@ -46,7 +46,7 @@ ROWS = 24
 .ram
 SATY:      .res 128        ; y de cada sprite (64) y relleno
 SATX:      .res 128        ; x, tile
-LBUF:      .res 64         ; dos lineas de 32 tiles
+LBUF:      .res 128        ; dos lineas de 32 tiles y, 64 mas adelante, sus atributos
 .align 256
 RBUF:      .res 512        ; carrera: dos tablas de tramos (desplazamiento, tabla de nombres)
 VBUF:      .res 96         ; vumetros en cola
@@ -106,6 +106,7 @@ last_note: .res 3
 last_inst: .res 3
 clip_ok:   .res 1
 dbank:     .res 1          ; banco de la demo que se carga
+trkbar:    .res 1          ; TRK: paso con la linea activa, $FF ninguno
 
 .sram
 s_magic:   .res 4
@@ -190,12 +191,15 @@ start:
   otir
   call detect
   call fm_detect
+  call splash
   call text_gfx
   ; variables
   ld a,$FF
   ld (palq),a
   ld (pv_req),a
   ld (lastnz),a
+  ld (trkbar),a
+  ld (g_room),a
   ld a,$D0                 ; sin sprites
   ld (SATY),a
   ld a,$5A
@@ -403,7 +407,9 @@ main:
   ld a,(rmode)             ; recien empieza la carrera
   or a
   jr nz,main
+  call room_check
   call sprites
+  call trk_bar
   call draw_lines
   call vu_frame
   ld a,1
@@ -624,6 +630,9 @@ games:
   ld a,(new)
   and B_B
   jp nz,to_menu
+  ld a,(g_mode)
+  cp 4
+  ret z
   jp u_game
 
 sel_combo:
@@ -1634,12 +1643,18 @@ draw_lines:
   ld hl,LBUF+32
 @clr:
   ld (lbase),hl
+  ld d,h
+  ld a,l
+  add a,64
+  ld e,a
   xor a
   ld (col),a
   ld b,32
 @cl:
   ld (hl),a
+  ld (de),a
   inc l
+  inc e
   djnz @cl
   ld a,(dscan)
   call build
@@ -2077,12 +2092,49 @@ putnote:
 b_note:
   cp 3
   jr nz,@1
-  ld a,GRAY
-  ld (col),a
-  ld a,1
+  ld a,4                   ; titulos: cada uno con su color, o gris si esta en silencio, y el led apagado
   call at_x
-  ld de,t_trk
-  jp puts
+  ld c,0
+@ti:
+  push bc
+  ld a,c
+  add a,8
+  call is_muted
+  ld de,lane_tiles+32
+  ld b,0
+  jr z,@tc
+  ld de,lane_names+32
+  ld b,GRAY-32
+@tc:
+  ld a,c
+  add a,a
+  add a,a
+  add a,e
+  ld e,a
+  jr nc,@te
+  inc d
+@te:
+  ld c,4
+@t4:
+  ld a,(de)
+  add a,b
+  ld (hl),a
+  inc de
+  inc hl
+  dec c
+  jr nz,@t4
+  ld (hl),TK_LED
+  set 6,l
+  ld (hl),1
+  res 6,l
+  ld bc,5
+  add hl,bc
+  pop bc
+  inc c
+  ld a,c
+  cp 3
+  jr c,@ti
+  ret
 @1:
   cp 21
   jr nz,@2
@@ -2170,6 +2222,9 @@ b_note:
   inc hl
   ld a,(ix+16)
   call puthex
+  ld a,(col)               ; suena y tiene nota: amarilla, y el instrumento con su color
+  or a
+  call z,note_color
   ld a,(ix+16)
   rrca
   rrca
@@ -2199,6 +2254,107 @@ b_note:
   ld a,c
   cp 3
   jr c,@trk
+  ld a,(tmp0)
+  ld hl,trkbar
+  cp (hl)
+  ret nz
+  ; linea activa: cambia cada tile por el mismo con fondo
+  ld hl,(lbase)
+  ld b,32
+@bar:
+  ld e,(hl)
+  set 6,l
+  ld a,(hl)
+  or a
+  jr nz,@hi                ; amarillos e instrumentos: la copia esta TK_BAR mas adelante
+  ld (hl),1
+  res 6,l
+  ld a,e
+  push hl
+  ld hl,barmap
+  rst $08
+  pop hl
+  jr @st
+@hi:
+  res 6,l
+  ld a,e
+  add a,TK_BAR
+@st:
+  ld (hl),a
+  inc l
+  djnz @bar
+  ret
+
+; HL = detras del numero de instrumento: colorea la nota y ese numero. Conserva HL y BC
+note_color:
+  push hl
+  push bc
+  dec hl
+  ld a,(ix+16)
+  and 15
+  ld c,a
+  add a,TK_INST
+  ld (hl),a
+  ld a,c
+  push hl
+  ld hl,instattr
+  rst $08
+  pop hl
+  set 6,l
+  ld (hl),a
+  res 6,l
+  dec hl
+  ld b,3
+@l:
+  dec hl
+  push hl
+  ld a,(hl)
+  ld hl,ymap
+  rst $08
+  pop hl
+  ld (hl),a
+  set 6,l
+  ld (hl),1
+  res 6,l
+  djnz @l
+  pop bc
+  pop hl
+  ret
+
+; sigue al paso que suena: marca para dibujar la fila que deja y la que toma
+trk_bar:
+  ld c,$FF
+  ld a,(scr)
+  dec a
+  jr nz,@set
+  ld a,(play)
+  or a
+  jr z,@set
+  ld a,(vis_pat)
+  ld hl,cur_pat
+  cp (hl)
+  jr nz,@set
+  ld a,(vis_step)
+  ld c,a
+@set:
+  ld hl,trkbar
+  ld a,(hl)
+  cp c
+  ret z
+  ld (hl),c
+  ld b,a
+  ld a,(scr)
+  dec a
+  ret nz
+  ld a,b
+  call @row
+  ld a,c
+@row:
+  cp 16
+  ret nc
+  ld hl,dirty+4
+  rst $08
+  ld (hl),1
   ret
 
 ; --- SYN -----------------------------------------------------
@@ -2237,11 +2393,34 @@ b_syn:
   srl a
   ret c
   ld c,a                   ; parametro
-  ld de,syn_names
-  call skipstr
+  add a,a                  ; nombre con su color: atributo y 6 tiles
+  add a,a
+  add a,a
+  sub c
+  ld hl,synlab
+  rst $08                  ; A = atributo
+  ex de,hl
+  push af
   ld a,1
   call at_x
-  call puts
+  pop af
+  ld b,6
+@nm:
+  push af
+  inc de
+  ld a,(de)
+  or a
+  jr z,@nx
+  ld (hl),a
+  pop af
+  push af
+  set 6,l
+  ld (hl),a
+  res 6,l
+@nx:
+  inc l
+  pop af
+  djnz @nm
   ld a,RED
   ld (col),a
   ld a,8
@@ -2502,15 +2681,25 @@ sprites:
   call @all
   jr spr_end
 @all:
-  ; botella: salta con cada negra
+  ; botella: salta con cada negra en la esquina de abajo, o arriba dentro de Bottle Shooter
+  ld de,174*256+242
+  ld a,(scr)
+  cp 5
+  jr nz,@pos
+  ld a,(g_mode)
+  and 3
+  jr z,@pos
   ld de,4*256+247
+@pos:
   ld a,(play)
   or a
   jr z,@still
   ld a,(vis_step)
   and 3
   jr nz,@still
-  ld d,1
+  ld a,d
+  xor 5                    ; 174 -> 171, 4 -> 1
+  ld d,a
 @still:
   ld c,7
   call spr
@@ -2619,6 +2808,19 @@ s_note:
 @u:
   ld c,3
   call under
+  ld hl,led+8              ; leds de las columnas
+  ld b,3
+  ld de,24*256+64
+  ld c,35
+@led:
+  ld a,(hl)
+  or a
+  call nz,spr
+  inc hl
+  ld a,e
+  add a,72
+  ld e,a
+  djnz @led
   ld a,(play)
   or a
   ret z
@@ -2796,8 +2998,8 @@ irq:
   cp 5
   ld a,$10
   jr nz,@wv
-  ld a,(g_mode)            ; el menu de GAME cuenta como pestana
-  or a
+  ld a,(g_mode)            ; el menu de GAME (0) y ABOUT (4) cuentan como pestanas
+  and 3
   ld a,$10
   jr z,@wv
   xor a
@@ -2810,16 +3012,14 @@ irq:
   or a
   jr z,@l2
   ld hl,LBUF
-  ld b,32
-  call vline
+  call tline
 @l2:
   ld de,(lb1)
   ld a,d
   or a
   jr z,@done
   ld hl,LBUF+32
-  ld b,32
-  call vline
+  call tline
 @done:
   ; vumetros
   ld a,(vq_n)
@@ -2910,6 +3110,27 @@ vburst:
   jr nz,vburst
   ret
 
+; linea de 32 tiles de HL, con sus atributos en HL+64, en la direccion DE
+tline:
+  ld a,e
+  out (VCTRL),a
+  ld a,d
+  out (VCTRL),a
+  ld d,h
+  ld a,l
+  add a,64
+  ld e,a
+  ld b,32
+@l:
+  ld a,(hl)
+  out (VDATA),a
+  inc l
+  ld a,(de)
+  out (VDATA),a
+  inc e
+  djnz @l
+  ret
+
 ; B tiles de HL en la direccion DE
 vline:
   ld a,e
@@ -2930,6 +3151,8 @@ vline:
 .include "fm.asm"
 .include "game.asm"
 .include "race.asm"
+.include "splash.asm"
+.include "rooms.asm"
 .include "mixer.asm"
 .include "data.asm"
 .include "../build/gen.asm"

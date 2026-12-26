@@ -3,9 +3,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sms import SYM, VSIZE, Sms, check, forget
+from sms import ROM, SYM, VSIZE, Sms, check, forget
 
 P = SYM["s_pat"]
+ROM_BYTES = open(ROM, "rb").read()
 VOL = [SYM["V0"] + VSIZE * i + SYM["VOL"] for i in range(3)]
 
 
@@ -100,7 +101,7 @@ check("guardado con bateria", (n.mem["paso"][1] & 2, n.mem["name"]), (2, b"TECHN
 
 # un estado guardado con otra version del ROM (otra firma) reinicia limpio y conserva la cancion
 n = Sms().press("D", "R", "A").tab(-1).read("antes", "scr").poke("cury", [0, 0, 0, 0, 0, 3]).poke("SIG", [1, 2])
-n.wait(60).read("scr", "scr").read("cur", "cury", 7).read("paso", P, 16).read("sig", "SIG", 2).run()
+n.wait(330).read("scr", "scr").read("cur", "cury", 7).read("paso", P, 16).read("sig", "SIG", 2).run()
 m = n.mem
 check("estado de otra version: reinicia", (m["antes"][0], m["scr"][0], sum(m["cur"]), m["paso"][1] & 2), (5, 0, 0, 2))
 check("firma repuesta", m["sig"][0] | m["sig"][1] << 8, SYM["BUILD"])
@@ -109,3 +110,69 @@ check("firma repuesta", m["sig"][0] | m["sig"][1] << 8, SYM["BUILD"])
 n = Sms().wait(20).read_palette("seq").tab(-1).wait(5).read_palette("menu").press("A").wait(30).read_palette("juego")
 n.tab(-1).wait(5).read_palette("demo").run()
 check("trama solo en las pestanas", [n.mem[k][15] for k in ("seq", "menu", "juego", "demo")], [16, 16, 0, 16])
+
+# pantalla de inicio: termina sola, se salta con un boton y ese boton no llega al programa
+n = Sms(splash=True).wait(50).read("a", "nmi_ready").wait(270).read("b", "frame").read("paso", P, 1).run()
+m = n.mem
+check("la pantalla de inicio termina sola", (m["a"][0], m["b"][0] > 0), (0, True))
+n = Sms().read("f", "frame").read("paso2", P, 1).read("play", "play").run()
+check("un boton la salta y no edita", (n.mem["f"][0] > 0, n.mem["paso2"], n.mem["play"][0]), (True, m["paso"], 0))
+
+# TRK: titulos con su color, notas amarillas, instrumento con el color de su numero y linea en el paso que suena
+cell = lambda k, c: n.mem[k][c * 2] | n.mem[k][c * 2 + 1] << 8
+n = empty().tab(1).press("A", "R", "B+U").wait(5).read_line("tit", 3).read_line("f1", 4).read_line("f2", 5)
+n.press("B").wait(5).read_line("mt", 3).read_line("m1", 4).press("B", "T")
+for k in range(40):
+    n.wait(3).read(f"led{k}", "led", 11)
+    n.read(f"st{k}", "vis_step").read(f"bar{k}", "trkbar")
+n.press("T").wait(10).read("fin", "trkbar").read_line("p1", 4).run()
+m = n.mem
+one = 256 + SYM["TK_INST"] + 1
+check("titulos de TRK", [cell("tit", 4 + 9 * c + i) for c in range(3) for i in range(4)], list(ROM_BYTES[SYM["lane_tiles"] + 32:SYM["lane_tiles"] + 44]))
+check("led apagado al lado", [cell("tit", c) for c in (8, 17, 26)], [256 + SYM["TK_LED"]] * 3)
+check("nota e instrumento con color", ([cell("f1", c) >> 8 for c in range(4, 10)], cell("f1", 8)), ([1, 1, 1, 0, 1, 0], one))
+check("fila vacia sin color", max(m["f2"][1::2]), 0)
+check("pista en silencio en gris", (max(m["m1"][1::2]), cell("mt", 4)), (0, 64 + ord("B") - 32))
+check("la linea sigue al paso", sum(m[f"st{k}"] != m[f"bar{k}"] for k in range(40)) <= 6 and len({m[f"bar{k}"] for k in range(40)}) > 8, True)
+check("al parar se borra la linea", (m["fin"][0], m["p1"]), (255, m["f1"]))
+check("el led de BASS se enciende", {m[f"led{k}"][8] > 0 for k in range(40)}, {True, False})
+
+# GAME: ABOUT es la tercera opcion, se cierra con 1 y la lista da la vuelta
+n = Sms().tab(-1).press("U").read("c", "cury", 6).press("A").wait(20).read("g", "g_mode").read_line("t", 13).read_palette("pal")
+n.press("B").wait(20).read("g2", "g_mode").press("D").read("c2", "cury", 6).run()
+m = n.mem
+check("ABOUT muestra la direccion para donar", (m["c"][5], m["g"][0], bytes(v + 32 for v in m["t"][::2]).decode().strip()), (2, 4, "PAYPAL.COM/PAYPALME/"))
+check("ABOUT vuelve al menu", (m["g2"][0], m["c2"][5], m["pal"][15]), (0, 0, 16))
+
+# SYN: cada parametro con su color
+n = Sms().tab(2)
+for k in range(9):
+    n.read_line(f"p{k}", 5 + 2 * k)
+n.run()
+tab = ROM_BYTES[SYM["synlab"]:SYM["synlab"] + 63]
+check("nombres de SYN", [[cell(f"p{k}", 1 + i) for i in range(6)] for k in range(9)],
+      [[t and t | tab[k * 7] << 8 for t in tab[k * 7 + 1:k * 7 + 7]] for k in range(9)])
+
+# Bottle Shooter: un cuarto por nivel, y al salir vuelven los tiles y la paleta de las pestanas
+n = Sms().tab(1).wait(5).read_line("antes", 4).read_tiles("t0").tab(-2).press("A").wait(30)
+for k in range(1, 8):
+    n.poke("g_level", [k]).wait(40).read(f"r{k}", "g_room").read_tiles(f"l{k}").read_palette(f"c{k}")
+n.tab(2).wait(20).read_line("luego", 4).read_tiles("t1").read_palette("pal").run()
+m = n.mem
+check("un cuarto por nivel", [m[f"r{k}"][0] for k in range(1, 8)], [0, 1, 2, 3, 4, 5, 0])
+W0, W1 = (SYM["WK_TILE"] + 36) * 32, (SYM["WK_TILE"] + 36 + 60) * 32          # lo que sobra queda del cuarto anterior
+check("dibujo y paleta de cada cuarto", (len({m[f"l{k}"][W0:W1] for k in range(1, 8)}), len({m[f"c{k}"] for k in range(1, 8)}), m["l1"][W0:W1] == m["l7"][W0:W1]), (6, 6, True))
+check("al salir vuelve todo", (m["antes"] == m["luego"], m["t0"] == m["t1"], list(m["pal"])), (True, True, list(ROM_BYTES[SYM["ui_bgpal"]:SYM["ui_bgpal"] + 16])))
+
+# los que cruzan: por turno, siempre al final de la lista de sprites, y se cargan antes de asomar
+n = Sms().tab(-1).press("A").wait(30)
+for i in range(5):
+    n.wait(45).read(f"up{i}", "wk_up").read(f"w{i}", "wk_who").poke("wk_x", [200, 0]).wait(3).read(f"n{i}", "oamn").read(f"x{i}", "SATX", 128)
+    n.poke("wk_x", [250, 1]).wait(12)
+n.run()
+m = n.mem
+own = lambda i: [k for k in range(m[f"n{i}"][0]) if SYM["WK_TILE"] <= m[f"x{i}"][2 * k + 1] < SYM["WK_TILE"] + 36]
+check("se turnan los cuatro", [m[f"w{i}"][0] for i in range(5)], [0, 1, 2, 3, 0])
+check("sus tiles llegan a tiempo", [m[f"up{i}"][0] for i in range(5)], [24, 24, 36, 24, 24])
+check("tamano, con el perro", [len(own(i)) for i in range(5)], [18, 18, 24, 18, 18])
+check("van ultimos en la lista", [max(own(i)) == m[f"n{i}"][0] - 1 for i in range(5)], [True] * 5)

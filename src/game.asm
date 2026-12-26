@@ -12,7 +12,7 @@ FLOOR = 160                ; y de una botella apoyada en el piso
 MAXLEVEL = 10
 
 .ram
-g_mode:    .res 1          ; 0 menu, 1 Bottle Shooter, 3 resultado de la carrera
+g_mode:    .res 1          ; 0 menu, 1 Bottle Shooter, 3 resultado de la carrera, 4 ABOUT
 g_trig:    .res 1          ; sonidos disparados (lo suma el motor de audio)
 g_tmp:     .res 1
 g_on:      .res 1
@@ -621,9 +621,15 @@ b_game:
   ld a,c
   jp z,b_gmenu
   ld a,(g_mode)
+  cp 4
+  ld a,c
+  jp z,b_about
+  ld a,(g_mode)
   cp 3
   ld a,c
   jp z,b_result
+  call room_line
+  ld a,c
   cp 2
   jr z,@score
   cp 3
@@ -711,9 +717,33 @@ b_game:
 @show:
   ld de,t_gmsg
   call skipstr
-  ld a,4
+  ld a,3
   call at_x
-  jp puts
+@sp:                       ; las letras tapan el cuarto con un cartel negro
+  inc l
+  ld a,(de)
+  cp ' '
+  jr nz,@txt
+  inc de
+  jr @sp
+@txt:
+  or a
+  ret z
+  dec l
+  ld b,l
+  ld (hl),0
+  inc l
+  call puts
+  ld (hl),0
+@at:
+  set 6,l
+  ld (hl),0
+  res 6,l
+  ld a,l
+  cp b
+  ret z
+  dec l
+  jr @at
 
 ; puntaje DE en decimal, mas un 0 final (se guarda dividido por 10)
 putscore:
@@ -840,7 +870,7 @@ s_game:
 @pn:
   inc ix
   djnz @p
-  ret
+  jp walker
 
 ; ------------------------------------------------------------
 ; Tablas.    clasica vino pocion hielo jarra oro bomba

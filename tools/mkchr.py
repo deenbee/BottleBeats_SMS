@@ -14,12 +14,22 @@ F = _NES.split()                                # fuente 5x7 por columnas, ASCII
 rgb = lambda r, g, b: r | g << 2 | b << 4       # 2 bits por componente
 
 # color de fondo: 0 negro 1 gris 2 rojo 3 blanco 4 verde 5 amarillo 6 gris oscuro 7 naranja 8 celeste 9 violeta
-#                 10-12 brillo de naranja, celeste y violeta, 13 rojo oscuro, 14 celda, 15 trama del fondo (negra dentro de los juegos)
+#                 10-12 brillo de naranja, celeste y violeta, 13 linea activa del tracker, 14 celda, 15 trama del fondo (negra dentro de los juegos)
 BGPAL = [rgb(0, 0, 0), rgb(2, 2, 2), rgb(3, 1, 1), rgb(3, 3, 3), rgb(0, 3, 0), rgb(3, 3, 0), rgb(1, 1, 1), rgb(3, 1, 0),
-         rgb(0, 2, 3), rgb(2, 1, 3), rgb(3, 3, 1), rgb(2, 3, 3), rgb(3, 2, 3), rgb(2, 0, 0), rgb(1, 1, 2), rgb(0, 0, 1)]
+         rgb(0, 2, 3), rgb(2, 1, 3), rgb(3, 3, 1), rgb(2, 3, 3), rgb(3, 2, 3), rgb(0, 1, 1), rgb(1, 1, 2), rgb(0, 0, 1)]
 # sprites: 0 transparente y las cuatro paletas de 3 colores de la NES en fila
-SPPAL = [0, rgb(1, 2, 3), rgb(3, 3, 3), rgb(0, 3, 1), rgb(3, 1, 3), rgb(3, 3, 3), rgb(3, 3, 0),
-         rgb(1, 3, 0), rgb(0, 2, 0), rgb(3, 3, 3), rgb(2, 1, 0), rgb(3, 3, 3), rgb(3, 0, 0), 0, 0, 0]
+# los blancos repetidos (5, 9 y 11) pasan al 2: el 5 es la linea activa del tracker; 9, 13 y 14, colores de TRK; 15, la trama.
+# Dentro de Bottle Shooter esos seis son los del que pasa caminando (walker.py)
+SPPAL = [0, rgb(1, 2, 3), rgb(3, 3, 3), rgb(0, 3, 1), rgb(3, 1, 3), rgb(0, 1, 1), rgb(3, 3, 0),
+         rgb(1, 3, 0), rgb(0, 2, 0), rgb(0, 3, 2), rgb(2, 1, 0), rgb(3, 3, 3), rgb(3, 0, 0), rgb(0, 1, 3), rgb(3, 2, 1), rgb(0, 0, 1)]
+BAR = 13, 5                                     # fondo de la linea activa en cada paleta
+
+# color de cada numero de instrumento en TRK: (paleta, color). La paleta 1 es la de los sprites
+INSTCOL = [(0, 7), (0, 8), (0, 9), (0, 4), (1, 4), (1, 7), (0, 2), (0, 3), (1, 10), (1, 9), (1, 1), (0, 10), (0, 11), (0, 12), (1, 13), (1, 14)]
+# nombre y (paleta, color) de cada parametro de SYN
+PARAMS = (("ATTACK", (1, 1)), ("DECAY", (0, 5)), ("SUST", (1, 3)), ("VOLUME", (0, 7)), ("WAVE", (0, 9)), ("SWEEP", (1, 9)),
+          ("VIBRAT", (0, 3)), ("DETUNE", (1, 4)), ("FM", (1, 14)))
+YELLOW = "#-01234567ABCDEFGO"                      # caracteres de las notas
 
 
 # nombre y color de cada pista; los synths y el bajo repiten el de sus notas en la grilla
@@ -91,6 +101,49 @@ def enc(px):
     return bytes(sum((px[y][x] >> b & 1) << (7 - x) for x in range(8)) for y in range(8) for b in range(4))
 
 
+def bar(px, color=BAR[0]):
+    """El mismo tile sobre la linea activa del tracker."""
+    return [[c or color for c in r] for r in px]
+
+
+def trk():
+    """Tiles de TRK, desde el 256: (tiles, tablas, constantes). La segunda mitad repite la primera sobre la linea activa."""
+    char = lambda ch, color: glyph(F[ord(ch) - 32], color)
+    base = [char(ch, 5) for ch in YELLOW]
+    inst = len(base)
+    base += [char("0123456789ABCDEF"[i], c) for i, (_, c) in enumerate(INSTCOL)]
+    lit = [bar(t) for t in base[:inst]] + [bar(t, BAR[p]) for t, (p, _) in zip(base[inst:], INSTCOL)]
+    out = [weave(t) for t in base] + lit
+    ymap = [YELLOW.find(chr(32 + i)) for i in range(48)]
+    # la fuente comun que puede aparecer en una fila de pasos, tambien sobre la linea activa
+    blank = len(out)
+    out.append(bar(char(" ", 3)))
+    barmap = [blank] * 192
+    for k, (color, chars) in enumerate(((3, "-0123456789ABCDEF"), (1, "-.#0123456789ABCDEFGO"), (2, "ASVRPWNC0123456789DEF"))):
+        for ch in chars:
+            barmap[k * 64 + ord(ch) - 32] = len(out)
+            out.append(bar(char(ch, color)))
+    disc = ["", "  oooo", " oooooo", " oooooo", " oooooo", " oooooo", "  oooo"]
+    led = len(out)
+    out.append(weave([[6 if c == "o" else 0 for c in r.ljust(8)] for r in disc + [""]]))
+    # nombres de SYN: atributo y 6 tiles. Las fuentes comunes en la paleta 1 ya dan celeste, blanco y verde sin tiles nuevos
+    fonts = {(p, c): k * 64 for k, c in enumerate((3, 1, 2)) for p in (0, 1)}
+    seen, labels = {(ch, (0, 5)): i for i, ch in enumerate(YELLOW)}, []
+    for name, (p, c) in PARAMS:
+        if (p, c) in fonts:
+            row = [p << 3] + [fonts[p, c] + ord(ch) - 32 for ch in name]
+        else:
+            row = [1 | p << 3]
+            for ch in name:
+                if (ch, (p, c)) not in seen:
+                    seen[ch, (p, c)] = len(out)
+                    out.append(weave(char(ch, c)))
+                row.append(seen[ch, (p, c)])
+        labels.append(row)
+    return out, dict(synlab=labels, ymap=[v & 255 for v in ymap], barmap=barmap, instattr=[1 | p << 3 for p, _ in INSTCOL]), \
+        dict(TK_INST=inst, TK_BAR=len(base), TK_LED=led)
+
+
 def build():
     """Devuelve (tiles de fondo, tiles de sprites, constantes)."""
     bg, con = [], {}
@@ -158,5 +211,7 @@ def build():
         *[art(spark, p) for p in range(4)],                                                                         # 25 chispas
         *[art(c, 1) for c in canon],                                                                                # 29 canon triple
         art(under, 0), art(arrow, 0), art(box, 1),                                                              # 32, 33, 34
+        art(["", "  xxxx", " xooxxx", " xooxxx", " xxxxxx", " xxxxxx", "  xxxx"]),                              # 35 led de TRK
     ]
+    sp = [[[2 if c in (5, 9, 11) else c for c in r] for r in t] for t in sp]
     return b"".join(enc(weave(t)) for t in bg), b"".join(map(enc, sp)), con

@@ -12,13 +12,16 @@ sys.path.insert(0, HERE)
 import asmz80
 import mkchr
 import mkrace
+import rooms
+import splash
+import walker
 import songs
 
 CLK = dict(ntsc=3579545, pal=3546893)      # reloj del Z80 y del PSG
 FPS = {k: v / (228 * n) for (k, v), n in zip(CLK.items(), (262, 313))}
 BANK = 0x4000
 FX = "-ASVRPDNC"
-DEMOBANKS = [2, 5, 6, 7]
+DEMOBANKS = [2, 5]
 WAVE = [2, 1, 0, 1]                        # duty de la NES (12, 25, 50, 75%) -> onda: 0 square 1 pluck 2 buzz 3 octave
 NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
@@ -169,19 +172,43 @@ def main():
     race = mkrace.build()
     bg, spr, ui = mkchr.build()
     race[3].update(ui, UI_BG=len(bg), UI_SPR=len(spr))
+    # los tiles de TRK van detras de los sprites, en el segundo bloque de 256
+    tiles, tab, con = mkchr.trk()
+    first = len(spr) // 32
+    assert 256 + first + len(tiles) <= 448
+    tab["ymap"] = [255 if v == 255 else v + first for v in tab["ymap"]]
+    tab["barmap"] = [v + first for v in tab["barmap"]]
+    tab["synlab"] = sum((([r[0]] + [t + first * (r[0] & 1) for t in r[1:]] + [0] * 6)[:7] for r in tab["synlab"]), [])
+    race[3].update({k: v + (0 if k == "TK_BAR" else first) for k, v in con.items()})
+    race[4].update(tab)
+    intro, introtext, introcon = splash.build()
+    race[3].update(introcon)
+    slot = walker.SLOT                          # el que cruza va delante de los tiles del cuarto
+    roomimg, roomdata, roomcon, roompos, roompal = rooms.build(first + slot, 192 - first - slot)
+    cast, race[4]["wk_tab"], race[4]["wk_pal"] = walker.build(0x8000 + len(roomimg))
+    roomcon.update(WK_TILE=first, WK_VRAM=roomcon["RM_VRAM"] - slot * 32, WK_N=len(walker.CAST))
+    roomimg += cast
+    assert len(roomimg) <= BANK
+    race[3].update(roomcon, RM_LISTS=0x8000 + len(intro) + 576 * roomcon["RM_N"])
+    race[2].update(rm_ptr=[0x8000 + len(intro) + 576 * i for i in range(roomcon["RM_N"])], rm_list=roompos)
+    race[4]["r_bgpal"] = list(race[4]["r_bgpal"]) + roompal          # paletas 1-3 de la carrera, 4 en adelante de los cuartos
+    intro += roomdata
+    spr += b"".join(map(mkchr.enc, tiles))
+    race[3].update(UI_SPR=len(spr))
     race[4].update(ui_bgpal=mkchr.BGPAL, ui_spal=mkchr.SPPAL, lane_tiles=mkchr.LANETILES)
     text, demos = gen(race)
+    text += introtext
     src = sorted(x for x in os.listdir(os.path.join(ROOT, "src")) if x.endswith(".asm"))
     # firma de la version: cambia con cualquier cambio de codigo, datos o graficos
     crc = zlib.crc32((text + "".join(open(os.path.join(ROOT, "src", x), encoding="utf-8").read() for x in src)).encode())
-    crc = zlib.crc32(bg + spr + race[0] + b"".join(demos), crc)
+    crc = zlib.crc32(bg + spr + race[0] + intro + roomimg + b"".join(demos), crc)
     os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
     with open(os.path.join(ROOT, "build", "gen.asm"), "w", newline="\n") as f:
         f.write(text + f"BUILD = {crc & 0xFFFF or 1}\n")
     a = asmz80.assemble(os.path.join(ROOT, "src", "main.asm"))
-    # bancos de 16 KB: 0-1 codigo, 2 demos, 3 graficos de la interfaz, 4 graficos de la carrera, 5-7 mas demos
-    rom = bytearray(bytes(a.out) + b"".join(b.ljust(BANK, b"\xff") for b in (demos[0], bg + spr, race[0], *demos[1:])))
-    assert len(rom) == (4 + len(demos)) * BANK
+    # bancos de 16 KB: 0-1 codigo, 2 demos, 3 graficos de la interfaz, 4 graficos de la carrera, 5 mas demos, 6 pantalla de inicio y mapas de los cuartos, 7 sus tiles
+    rom = bytearray(bytes(a.out) + b"".join(b.ljust(BANK, b"\xff") for b in (demos[0], bg + spr, race[0], demos[1], intro, roomimg)))
+    assert len(demos) == 2 and len(rom) == 8 * BANK
     rom = rom.ljust(8 * BANK, b"\xff")
     # cabecera de Sega: suma de comprobacion de los 128 KB sin la cabecera, region SMS export
     rom[0x7FF0:0x8000] = b"TMR SEGA" + bytes(8)

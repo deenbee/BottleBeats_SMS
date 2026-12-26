@@ -66,14 +66,27 @@ u_gmenu:
   jr z,@1
   ld hl,cury+5
   ld a,(hl)
-  xor 1
+  bit 2,c                  ; abajo suma 1, arriba 2, de 3 opciones
+  jr nz,@dn
+  inc a
+@dn:
+  inc a
+  cp 3
+  jr c,@st
+  sub 3
+@st:
   ld (hl),a
 @1:
   bit 7,c
   ret z
   ld a,(cury+5)
-  or a
-  jr nz,race_start
+  cp 1
+  jr z,race_start
+  jr c,@shoot
+  ld a,4
+  ld (g_mode),a
+  jp all_dirty
+@shoot:
   inc a
   ld (g_mode),a
   jp g_reset
@@ -1173,23 +1186,30 @@ spr_block:
 ; ------------------------------------------------------------
 ; Texto del menu y del resultado
 b_gmenu:
-  ld c,a
   ld hl,gm_row
-  ld b,5
+  ld de,t_gmenu
+  jr rows_text
+b_about:
+  ld hl,ab_row
+  ld de,t_about
+; textos en la columna 5: HL = pares (fila, color) terminados en 0, DE = textos
+rows_text:
+  ld c,a
+  ld b,0
 @f:
   ld a,(hl)
   inc hl
+  or a
+  ret z
   cp c
   jr z,@t
   inc hl
-  djnz @f
-  ret
+  inc b
+  jr @f
 @t:
   ld a,(hl)
   ld (col),a
-  ld a,5
-  sub b
-  ld de,t_gmenu
+  ld a,b
   call skipstr
   ld a,5
   call at_x
@@ -1266,7 +1286,10 @@ r_kcls:    .byte 0, 4, 8, 12, 16, 20, 28         ; verde, vino, oro, arbol, auto
 r_rsp:     .byte 44, 36, 40           ; el auto va a 63
 r_rkind:   .byte 5, 6, 7, 6
 r_szy:     .byte 14, 34, 62, 255
-gm_row:    .byte 4,GRAY, 7,WHITE, 8,GRAY, 11,WHITE, 12,GRAY
+gm_row:    .byte 4,GRAY, 7,WHITE, 8,GRAY, 11,WHITE, 12,GRAY, 15,WHITE, 16,GRAY, 0
+ab_row:    .byte 5,RED, 6,GRAY, 8,WHITE, 9,GRAY, 12,RED, 13,WHITE, 14,WHITE, 17,RED, 18,WHITE, 19,WHITE, 0
+t_about:   .byte "BOTTLE BEATS",0,"SMS EDITION 1.3",0,"DANUBIO RODRIGUEZ",0,"2026",0
+           .byte "DONATE",0,"PAYPAL.COM/PAYPALME/",0,"DNBSTARTREK",0,"GITHUB",0,"GITHUB.COM/DEENBEE/",0,"BOTTLEBEATS_SMS",0
 t_gmenu:   .byte "CHOOSE A GAME",0,"BOTTLE SHOOTER",0,"SHOOT TO THE BEAT",0
-           .byte "BOTTLE RACER",0,"DODGE THE BOTTLES",0
+           .byte "BOTTLE RACER",0,"DODGE THE BOTTLES",0,"ABOUT",0,"CREDITS, DONATE AND GITHUB",0
 t_result:  .byte "TIME UP",0,"SCORE  ",0,"BEST   ",0,"STAGE  ",0,"NEW RECORD!",0

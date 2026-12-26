@@ -10,7 +10,7 @@
   <a href="#español">Español</a>
 </p>
 
-<p align="center"><img src="docs/screenshots/seq.png" alt="SEQ tab" width="512"></p>
+<p align="center"><img src="docs/screenshots/splash.png" alt="Start screen: a bottle pouring colored pads" width="384"> <img src="docs/screenshots/seq.png" alt="SEQ tab" width="384"></p>
 
 | | |
 | :---: | :---: |
@@ -18,6 +18,7 @@
 | <img src="docs/screenshots/song.png" width="384"><br>**SONG**: tempo, swing, copy/paste and pattern order | <img src="docs/screenshots/demo.png" width="384"><br>**DEMO**: built-in songs and controls |
 | <img src="docs/screenshots/game.png" width="384"><br>**GAME**: Bottle Shooter | <img src="docs/screenshots/mix.png" width="384"><br>**MIX**: volume, mute, solo and VU meters |
 | <img src="docs/screenshots/racer.png" width="384"><br>**GAME**: Bottle Racer | <img src="docs/screenshots/racer2.png" width="384"><br>Three landscapes |
+| <img src="docs/screenshots/about.png" width="384"><br>**GAME**: About | |
 
 ## Features
 
@@ -44,7 +45,9 @@ The pad has two buttons, so holding **1** and then pressing **2** replaces Selec
 | Hold 1, press 2, release | Play / stop (also the PAUSE button). Plays the song in SONG, MIX and GAME, loops the pattern elsewhere |
 | Hold 1, hold 2, left / right | Change tab |
 | Hold 1, hold 2, up / down | Change pattern (A1 to D8) |
-| Tap 1 | SEQ and TRK: mute the track. MIX: solo. Shooter and results: menu |
+| Tap 1 | SEQ and TRK: mute the track. MIX: solo. Shooter, results and ABOUT: menu |
+
+Any button skips the start screen.
 
 | Tab | 2 | Hold 1 + D-pad |
 |---|---|---|
@@ -55,6 +58,9 @@ The pad has two buttons, so holding **1** and then pressing **2** replaces Selec
 | SONG | COPY, PASTE, or end the song at that position | Change the value (left/right: by 8) |
 | DEMO | Left / right: change page. Load (asks to confirm). **Replaces the song in memory**. On SOUND CHIP: switch between PSG and FM | |
 | GAME | Shooter: shoot (hold: every 8th note). Racer: accelerate | Racer: 1 brakes, down + 1 leaves |
+
+In TRK, a bar follows the playing step, a light next to each column name blinks with every note, and each instrument number has its own color.
+In GAME, the third entry, ABOUT, shows the version, credits, donation and GitHub addresses.
 
 ## Sound
 
@@ -118,6 +124,7 @@ On PSG they differ mostly in envelope, wave and vibrato. Songs saved before 1.2 
 
 **Bottle Shooter:** the sounds of the song drop the bottles. Green 10, wine 20, potion 30 (triple shot), ice 20 (slow motion),
 jug 50 (3 hits), gold 100. Do not shoot the bomb. Five hits in a row raise the multiplier, up to x8.
+Each level has its own dimly lit room, six in all, and four characters take turns walking by.
 
 **Bottle Racer:** dodge bottles (10), pass rivals (50), catch gold bottles (100 and turbo) and reach the checkpoints for more time.
 
@@ -132,6 +139,7 @@ python tools/build.py
 
 - `src/main.asm`: interface and video. `src/audio.asm`: sound engine. `src/fm.asm`: FM output. `src/mixer.asm`, `src/game.asm`, `src/race.asm`, `src/data.asm`
 - `tools/songs.py`: the demos, as editable text. `tools/asmz80.py`: assembler. `tools/mkchr.py`, `tools/mkrace.py`: graphics
+- `src/splash.asm`, `tools/splash.py`: start screen. `src/rooms.asm`, `tools/rooms.py`, `tools/walker.py`: Bottle Shooter rooms and the characters that cross them. `tools/splash_art.py` redraws it (only needed to change it; uses Pillow and Arial Black)
 
 ## Tests
 
@@ -178,7 +186,9 @@ El control tiene dos botones: mantener **1** y después pulsar **2** reemplaza a
 | Mantener 1, pulsar 2 y soltar | Play / stop (también el botón PAUSE). En SONG, MIX y GAME suena la canción; en el resto, el patrón |
 | Mantener 1 y 2, izquierda / derecha | Cambiar de pestaña |
 | Mantener 1 y 2, arriba / abajo | Cambiar de patrón (A1 a D8) |
-| Toque corto de 1 | SEQ y TRK: silenciar la pista. MIX: solo. Shooter y resultado: menú |
+| Toque corto de 1 | SEQ y TRK: silenciar la pista. MIX: solo. Shooter, resultado y ABOUT: menú |
+
+Cualquier botón salta la pantalla de inicio.
 
 | Pestaña | 2 | Mantener 1 + cruceta |
 |---|---|---|
@@ -189,6 +199,11 @@ El control tiene dos botones: mantener **1** y después pulsar **2** reemplaza a
 | SONG | COPY, PASTE o terminar la canción en esa posición | Cambiar el valor (izquierda/derecha: de a 8) |
 | DEMO | Izquierda / derecha: cambiar de página. Cargar (pide confirmar). **Reemplaza la canción en memoria**. En SOUND CHIP: cambiar entre PSG y FM | |
 | GAME | Shooter: disparar. Racer: acelerar | Racer: 1 frena, abajo + 1 sale |
+
+En TRK, una barra sigue al paso que suena, una luz al lado del nombre de cada columna parpadea con cada nota, y cada número de instrumento tiene su color.
+En GAME, la tercera opción, ABOUT, muestra la versión, los créditos y las direcciones para donar y de GitHub.
+
+En Bottle Shooter, cada nivel tiene su cuarto en penumbra: son seis, y después se repiten. Cuatro personajes se turnan para cruzar: uno de rastas y una chica, los dos con auriculares, un hombre con su perro y un nene corriendo.
 
 ### Sonido FM
 

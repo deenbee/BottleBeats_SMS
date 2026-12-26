@@ -29,7 +29,6 @@ penta:    .byte 0,3,5,7,10,12,15,17
 fxchr:   .byte "-ASVRPWNC"
 notes:   .byte "C-C#D-D#E-F-F#G-G#A-A#B-"
 lane_names: .byte "KICKSNARHATCHATOCLAPTOM PERCSMPLBASSSYN1SYN2"
-syn_names:  .byte "ATTACK",0,"DECAY",0,"SUST",0,"VOLUME",0,"WAVE",0,"SWEEP",0,"VIBRAT",0,"DETUNE",0,"FM",0
 
 t_title: .byte "BOTTLE BEATS",0,"PAT ",0
 t_tabs:  .byte "SEQ",0,"TRK",0,"SYN",0,"MIX",0,"SONG",0,"DEMO",0,"GAME",0
@@ -47,8 +46,8 @@ t_help:  .byte "2:STEP  1+UP:ACCENT  1:MUTE",0
          .byte "2:PLAY  UP/DOWN:CHOOSE",0
          .byte "2:RACE AGAIN  1:MENU",0
          .byte "1+2:PLAY  HOLD 1+2 L/R:TABS",0
-help_game: .byte 7,5,7,8
-t_trk:   .byte "   BASS     SYN1     SYN2",0
+         .byte "1:BACK TO MENU",0
+help_game: .byte 7,5,7,8,10
 t_f0:    .byte "NOTE",0,"INSTRUMENT 0-F",0
 t_fx:    .byte "NO EFFECT",0
          .byte "A ARPEGGIO  XY=SEMITONES",0

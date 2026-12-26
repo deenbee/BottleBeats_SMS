@@ -84,7 +84,7 @@ emu.addEventCallback(function()
     elseif x[1] == 'p' then for i, v in ipairs(x[2]) do emu.write(i - 1, v, emu.memType.smsPaletteRam) end
     elseif x[1] == 'r' then
       local t = {}
-      for i = 0, x[4] - 1 do t[#t+1] = string.format('%%02x', emu.read(x[3] + i, x[5] and emu.memType.smsPaletteRam or dbg)) end
+      for i = 0, x[4] - 1 do t[#t+1] = string.format('%%02x', emu.read(x[3] + i, x[5] and emu.memType[x[5]] or dbg)) end
       print('READ ' .. x[2] .. ' ' .. table.concat(t))
     elseif x[1] == 's' then print('SHOT ' .. x[2] .. ' ' .. hex(emu.takeScreenshot())) end
   end end
@@ -123,8 +123,10 @@ def forget(name):
 
 
 class Sms:
-    def __init__(self, psg=False):
-        self.t, self.ev, self.psg, self.names = 30, {}, psg, []
+    def __init__(self, psg=False, splash=False):
+        self.t, self.ev, self.psg, self.names = 8, {}, psg, []
+        if not splash:                                                  # salta la pantalla de inicio con el boton 2
+            self.key("A").wait(36).key("").wait(50)
 
     def _add(self, s):
         self.ev.setdefault(self.t, []).append(s)
@@ -182,7 +184,19 @@ class Sms:
         return self
 
     def read_palette(self, name):
-        self._add("{'r','%s',0,16,true}" % name)
+        self._add("{'r','%s',0,16,'smsPaletteRam'}" % name)
+        self.t += 1
+        return self
+
+    def read_line(self, name, row):
+        """Los 32 tiles de una fila de la pantalla, 2 bytes cada uno."""
+        self._add("{'r','%s',%d,64,'smsVideoRam'}" % (name, 0x3800 + row * 64))
+        self.t += 1
+        return self
+
+    def read_tiles(self, name):
+        """Los tiles 256 a 447."""
+        self._add("{'r','%s',%d,%d,'smsVideoRam'}" % (name, 0x2000, 192 * 32))
         self.t += 1
         return self
 
