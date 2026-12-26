@@ -43,6 +43,22 @@ if len(sys.argv) < 2:
     forget(name)
     check("la eleccion queda guardada", (n.mem["on"][0], n.mem["o"][0]), (0, 1))
 
+    # KICK en una cancion vacia: el canal 5 suena fuerte y grave un cuarto de segundo, y despues calla todo
+    n = Sms(psg=True).tab(-2).press("U", "U", "A", "A").wait(20).tab(2).press("A")
+    t = n.t
+    n.press("S").wait(40).press("S").wait(60).run()
+    loud, r, k, a = [], {}, 0, 15
+    for f in range(n.t):
+        while k < len(n.fm) and n.fm[k][0] <= f:
+            r[n.fm[k][1]] = n.fm[k][2]
+            k += 1
+        hz = ((r.get(0x25, 0) & 1) << 8 | r.get(0x15, 0)) * 2 ** (r.get(0x25, 0) >> 1 & 7) * FNUM
+        loud.append(bool(r.get(0x25, 0) & 16) and r[0x35] <= 3 and hz < 120)
+    check("el kick tiene cuerpo", sum(loud[t:t + 40]) >= 9, True)
+    check("el kick termina", (any(loud[-30:]), r[0x25] & 16), (False, 0))
+    noise = [v & 15 for f, v in n.log if v & 0xF0 == 0xF0]
+    check("el ruido calla", noise[-1], 15)
+
     # SYN: la fila FM elige la voz y no toca WAVE
     n = Sms().tab(2).read("a", "s_inst", 8).press("U", "B+U", "B+U").read("b", "s_inst", 8)
     n.press("U", "U", "U", "U", "B+U").read("c", "s_inst", 8).run()
@@ -104,6 +120,7 @@ for f, v in n.log:
     if v & 0x90 == 0x90:
         att[v >> 5 & 3] = v & 15
     assert f <= t0 or att[:3] == [15] * 3, (f, att)
+assert att[3] == 15, 'el ruido del PSG sigue sonando con la cancion parada'
 per = {}
 for f, r, v in n.fm:
     per[f] = per.get(f, 0) + 1

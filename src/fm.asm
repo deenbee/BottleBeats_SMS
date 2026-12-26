@@ -1,6 +1,6 @@
 ; ============================================================
 ;  Sonido FM (YM2413): Master System japonesa y accesorios FM
-;  canal 0 = bajo, 1 y 2 = synths, 3 y 4 = los mismos apenas desafinados, 5 = golpe grave de SMPL
+;  canal 0 = bajo, 1 y 2 = synths, 3 y 4 = los mismos apenas desafinados, 5 = cuerpo de KICK, SNAR, TOM y SMPL
 ;  6 a 8 = bateria del chip. Clap, perc y el cuerpo del snare siguen en el ruido del PSG.
 ;  Las envolventes, efectos y volumenes son los mismos del modo PSG: aca solo cambia la salida.
 ; ============================================================
@@ -13,7 +13,6 @@ MEMCTRL = $3E
 fm_det:    .res 1          ; 1 = hay YM2413
 fm_want:   .res 1          ; lo que pide la interfaz
 fm_on:     .res 1          ; lo que usa el motor
-fm_bright: .res 1          ; onda pedida por el efecto W, $FF ninguna
 fm_key:    .res 1          ; bateria pulsada
 fm_tkon:   .res 1
 fm_tick:   .res 1
@@ -91,7 +90,7 @@ fm_switch:
   otir
   ld a,3
   out (FMCTRL),a
-  ld e,$20                 ; notas sueltas
+  ld e,$10                 ; frecuencias en 0 y notas sueltas
 @k:
   xor a
   call fm_w
@@ -121,8 +120,15 @@ fm_switch:
 @d:
   ld hl,fm_cache
   ld b,24
-@c:
-  ld (hl),0
+@c:                         ; igual que quedo el chip: 0, 0, $FF
+  ld a,b
+  and 3
+  cp 2
+  ld a,0
+  jr nz,@z
+  dec a
+@z:
+  ld (hl),a
   inc hl
   djnz @c
   xor a
@@ -132,7 +138,6 @@ fm_switch:
   dec a
   ld (fm_dc+1),a           ; $FF es lo que quedo en el chip
   ld (fm_dc+2),a
-  ld (fm_bright),a
   ld (lastnz),a
   pop af
   or a
@@ -141,10 +146,11 @@ fm_switch:
   ret
 
 psg_off:   .byte $9F,$BF,$DF,$FF
-; voz propia (0) para el efecto W: grave, con mucha realimentacion. Despues, modo bateria y sus tonos
-fm_init:   .byte $00,$21, $01,$21, $02,$14, $03,$07, $04,$F4, $05,$F0, $06,$34, $07,$0A
+; voz propia (0) para los golpes: senoide sostenida, con un ataque brillante que se apaga enseguida.
+; Despues, modo bateria y sus tonos
+fm_init:   .byte $00,$01, $01,$21, $02,$18, $03,$00, $04,$F8, $05,$F0, $06,$F8, $07,$08
            .byte $16,$20, $26,$05, $17,$50, $27,$05, $18,$C0, $28,$01, $0E,$20, $FF
-fm_tl:     .byte 28,20,12,6            ; brillo de la voz propia segun la onda 0-3
+fm_wav:    .byte 8,10,7,1              ; voz de cada onda en el efecto W
 fm_auto:   .byte 14,13,13,15, 10,3,11,8     ; voz cuando el instrumento no elige: bajo y synths, por onda
 
 ; Voz del chip para la nota que empieza en IX. A = byte de onda del instrumento, B = efecto, E = onda
@@ -178,11 +184,12 @@ fm_patch:
   ld (ix+PATCH),a
   pop hl
   ret
-; efecto W: voz propia con el brillo de la onda E
+; efecto W: una voz por onda E
 fm_wave:
-  ld (ix+PATCH),0
   ld a,e
-  ld (fm_bright),a
+  ld hl,fm_wav
+  rst $08
+  ld (ix+PATCH),a
   ret
 
 ; ------------------------------------------------------------
@@ -333,16 +340,6 @@ fm_out:
   ld d,a
   or a
   call nz,fm_hit
-  ld a,(fm_bright)
-  cp $FF
-  jr z,@nb
-  ld hl,fm_tl
-  rst $08
-  ld e,2
-  call fm_w
-  ld a,$FF
-  ld (fm_bright),a
-@nb:
   ; bajo, una octava por debajo de los synths
   ld ix,V0
   ld iy,fm_cache
@@ -378,8 +375,6 @@ fm_out:
   inc hl
   ld (tptr),hl
   ld a,(t_lane)
-  cp 7
-  jp nz,fm_off             ; los demas golpes los hace la bateria del chip
   push de
   ld hl,s_mix
   call mixvol
@@ -391,7 +386,7 @@ fm_out:
   add a,e
   ld e,a
   ld a,(de)
-  or $C0                   ; vibrafono: casi una senoide
+                           ; voz propia: los golpes ya traen la caida de tono y de volumen
   ld b,a
   call fm_freq
   ld a,(fm_tkon)
@@ -413,7 +408,7 @@ fm_out:
   inc c
   pop af
   jp z,fm_off
-  ld e,(iy-8)              ; misma frecuencia + 1 y 6 dB menos
+  ld e,(iy-8)              ; misma frecuencia + 1 y 3 dB menos
   ld a,(iy-7)
   and $0F
   ld d,a
@@ -423,7 +418,7 @@ fm_out:
 @e:
   ld a,b
   and 15
-  add a,2
+  inc a
   cp 15
   jr c,@a
   ld a,15
@@ -458,6 +453,16 @@ fm_out:
   ld hl,att3
   rst $08
   ld b,a
+  ld a,(ix+TRACK)          ; los synths, 6 dB mas: sus voces son mas suaves que la onda cuadrada
+  or a
+  jr z,@lv
+  ld a,b
+  sub 2
+  jr nc,@s
+  xor a
+@s:
+  ld b,a
+@lv:
   ld a,(ix+PATCH)
   add a,a
   add a,a

@@ -389,8 +389,13 @@ drum_hit:
 @tset:
   ld a,e
   ld (t_lane),a
+  ld a,(fm_on)
+  or a
   ld a,d
   ld hl,tmac
+  jr z,@tm
+  ld hl,fmac               ; en FM los golpes son mas largos
+@tm:
   rst $10
   ld (tptr),hl
   ld a,1
@@ -824,6 +829,11 @@ drums_out:
 @end:
   xor a
   ld (n_on),a
+  ld a,(fm_on)             ; en PSG lo calla voices_out, que comparte el canal con el bajo
+  or a
+  ret z
+  ld a,$FF
+  out (PSG),a
   ret
 
 ; volumen A (0-15 lineal) en el registro B

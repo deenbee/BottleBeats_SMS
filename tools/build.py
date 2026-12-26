@@ -105,6 +105,13 @@ TONE = [
     [(14, 210), (14, 185), (13, 165), (12, 150), (11, 138), (10, 128), (8, 120), (6, 114), (4, 110), (2, 110)],
     [(15, 420), (15, 240), (15, 150), (15, 112), (14, 84), (13, 72), (12, 64), (10, 58), (8, 54), (6, 50), (3, 48)],   # smpl
 ]
+# Los mismos golpes en FM: un canal entero para ellos, asi que duran mas
+FMTONE = [
+    [(15, 300), (15, 170), (15, 112), (15, 84), (15, 68), (15, 60), (14, 55), (13, 52), (12, 50), (10, 48), (8, 47), (6, 46), (4, 45), (2, 45)],
+    [(14, 290), (12, 215), (9, 185), (6, 175), (3, 170)],
+    [(15, 230), (15, 190), (14, 165), (13, 148), (12, 135), (10, 126), (9, 118), (7, 112), (5, 107), (3, 104), (1, 102)],
+    [(15, 420), (15, 240), (15, 150), (15, 108), (15, 84), (15, 70), (15, 62), (14, 57), (13, 53), (12, 50), (11, 48), (10, 46), (8, 45), (7, 44), (5, 43), (3, 42), (1, 42)],
+]
 
 
 def periods(clk):
@@ -131,7 +138,8 @@ def gen(race):
         o += [f"nm{i}:\n", byte_rows(sum(([v, 0xE0 | c] for v, c in m), []) + [255])]
     for i, m in enumerate(TONE):
         o += [f"tm{i}:\n"] + [f"  .byte {v},{n & 255},{n >> 8}\n" for v, f in m for n in [round(CLK["ntsc"] / 32 / f)]] + ["  .byte 255\n"]
-    o += ["nmac:\n", word_rows(f"nm{i}" for i in range(len(NOISE))), "tmac:\n", word_rows(f"tm{i}" for i in range(len(TONE)))]
+    o += [*(f"fm{i}:\n" + "".join(f"  .byte {v},{n & 255},{n >> 8}\n" for v, f in m for n in [round(CLK["ntsc"] / 32 / f)]) + "  .byte 255\n"
+             for i, m in enumerate(FMTONE)), "fmac:\n", word_rows(f"fm{i}" for i in range(len(FMTONE))), "nmac:\n", word_rows(f"nm{i}" for i in range(len(NOISE))), "tmac:\n", word_rows(f"tm{i}" for i in range(len(TONE)))]
     o += [f"{k} = {v}\n" for k, v in const.items()]
     for k, v in {**tables, **small}.items():
         o += [f"{k}:\n", byte_rows(v)]

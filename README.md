@@ -84,11 +84,11 @@ The last row of the DEMO tab, SOUND CHIP, switches between PSG and FM, and the c
 | BASS | FM channel, at its real pitch |
 | SYN1, SYN2 | Two slightly detuned FM channels each |
 | KICK, SNAR, HATC, HATO, TOM | FM rhythm section |
-| SMPL | FM channel plus kick (or the snare when accented) |
+| Body of KICK, SNAR, TOM and SMPL | Their own FM channel, with a pitch drop |
 | CLAP, PERC and the click of KICK, SNAR and TOM | PSG noise |
 
 - The **FM** row in SYN picks the voice of each instrument: 1 to 15 are the voices built into the chip, 0 chooses one from the track and WAVE.
-- Envelopes, effects and volumes work as in PSG. Effect **W** plays a custom voice with four levels of brightness.
+- Envelopes, effects and volumes work as in PSG. Effect **W** picks one of four voices.
 - Songs saved with version 1.0 still load, with voice 0 on every instrument.
 
 ### Effects
@@ -185,9 +185,9 @@ El control tiene dos botones: mantener **1** y después pulsar **2** reemplaza a
 La Master System japonesa y los accesorios FM traen un YM2413. La ROM lo detecta al encender y lo usa.
 La última fila de la pestaña DEMO, SOUND CHIP, cambia entre PSG y FM, y la elección queda guardada.
 
-- El bajo suena en su altura real y cada synth usa dos canales apenas desafinados. KICK, SNAR, HATC, HATO y TOM salen de la batería del chip; CLAP y PERC siguen en el ruido del PSG.
+- El bajo suena en su altura real y cada synth usa dos canales apenas desafinados. KICK, SNAR, HATC, HATO y TOM salen de la batería del chip, y los golpes graves suman un canal propio con caída de tono; CLAP y PERC siguen en el ruido del PSG.
 - La fila **FM** de SYN elige la voz de cada instrumento: de 1 a 15, las del chip; con 0 se elige sola según la pista y WAVE.
-- Las envolventes, los efectos y los volúmenes funcionan igual que en PSG. El efecto **W** usa una voz propia con cuatro niveles de brillo.
+- Las envolventes, los efectos y los volúmenes funcionan igual que en PSG. El efecto **W** elige entre cuatro voces.
 - Las canciones guardadas con la versión 1.0 siguen sirviendo, con la voz 0 en todos los instrumentos.
 
 ### Diferencias con la versión NES
