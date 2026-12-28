@@ -39,7 +39,7 @@ FX_WAV = 6
 FX_RND = 7
 FX_CUT = 8
 
-NDEMOS = 14                ; la pantalla DEMO muestra 8 filas por pagina: hasta 14 demos y la cancion vacia
+; NDEMOS lo pone build.py. En DEMO, cury+4: 0 a NDEMOS-1 las demos, NDEMOS la cancion vacia y NDEMOS+1 SOUND CHIP
 PATSIZE = 176
 ROWS = 24
 
@@ -66,6 +66,8 @@ play:      .res 1          ; 0 parado, 1 patron, 2 cancion
 cur_pat:   .res 1
 mute_d:    .res 1          ; silencio de las 8 filas de bateria
 mute_m:    .res 1          ; silencio de bajo/synth1/synth2
+mute_x:    .res 1          ; silencio de las filas de la segunda pagina
+drpg:      .res 1          ; pagina de bateria que se ve en SEQ y MIX
 vis_step:  .res 1
 vis_pat:   .res 1
 vis_pos:   .res 1
@@ -100,11 +102,12 @@ scrx = scrxw+1
 palq:      .res 1          ; paleta pendiente, $FF ninguna
 palcur:    .res 1
 dirty:     .res ROWS
-curx:      .res 7
-cury:      .res 7
+curx:      .res 8
+cury:      .res 8
 last_note: .res 3
 last_inst: .res 3
 clip_ok:   .res 1
+dnum:      .res 1          ; patrones de esa demo
 dbank:     .res 1          ; banco de la demo que se carga
 trkbar:    .res 1          ; TRK: paso con la linea activa, $FF ninguno
 
@@ -126,6 +129,12 @@ clip:      .res 176
 i_mag:     .res 2
 .org $9920
 s_inst:    .res 128        ; 16 instrumentos x 8 parametros
+; segunda pagina de bateria. Todo sigue en los primeros 8 KB, por si el cartucho trae solo eso
+s_mix2:    .res 8          ; atenuacion de sus filas
+x_mag:     .res 2          ; "P2": estos datos valen
+.org $9A00
+s_pat2:    .res 1024       ; 32 patrones x (16 pasos + 16 acentos)
+clip2:     .res 32
 
 .code
 .org $0000
@@ -229,6 +238,11 @@ start:
   or a
   sbc hl,de
   call nz,inst_init
+  ld hl,(x_mag)            ; guardada antes de la 1.4: sin segunda pagina de bateria
+  ld de,$3250              ; "P2"
+  or a
+  sbc hl,de
+  call nz,ext_clear
   jr @ok
 @nosong:
   xor a
@@ -614,6 +628,8 @@ update:
   jp c,toggle_mute
   cp 6
   jp z,mix_solo
+  cp 7
+  jp z,toggle_mute
   ret
 @key:
   ld a,(scr)
@@ -650,6 +666,8 @@ sel_combo:
   ld a,(scr)
   rst $08
   ld (scr),a
+  cp 7
+  call z,roll_focus
   xor a
   ld (confirm),a
   ld (toolmsg),a
@@ -673,12 +691,93 @@ sel_combo:
   ld (cur_pat),a
   jp pat_dirty
 
+; HL = silencios de la pagina de bateria que se ve
+drum_mute:
+  ld hl,mute_d
+  ld a,(drpg)
+  or a
+  ret z
+  ld hl,mute_x
+  ret
+; fila A de la pantalla (0-10) -> fila del motor (0-18). Conserva el resto
+lane_ix:
+  cp 8
+  ret nc
+  push hl
+  ld hl,drpg
+  bit 0,(hl)
+  pop hl
+  ret z
+  add a,11
+  ret
+; HL = atenuacion de la fila A de la pantalla, A = su valor
+mix_row:
+  call lane_ix
+; lo mismo para la fila A del motor
+mix_abs:
+  ld hl,s_mix
+  cp 11
+  jr c,@a
+  ld hl,s_mix2-11
+@a:
+  rst $08
+  ret
+; HL = segunda pagina de bateria del patron A
+pat2_addr:
+  ld l,a
+  ld h,0
+  add hl,hl
+  add hl,hl
+  add hl,hl
+  add hl,hl
+  add hl,hl
+  push de
+  ld de,s_pat2
+  add hl,de
+  pop de
+  ret
+; HL = pasos de la pagina de bateria que se ve
+drum_ptr:
+  ld hl,(ptr)
+  ld a,(drpg)
+  or a
+  ret z
+  ld a,(cur_pat)
+  jr pat2_addr
+; mueve el cursor en SEQ y MIX. Al pasar de la ultima fila o de la primera cambia la pagina de bateria
+lane_move:
+  push bc
+  ld a,(scr)
+  ld hl,cury
+  rst $08
+  pop bc
+  push hl
+  push af
+  call move
+  pop de                   ; D = fila de antes
+  pop hl
+  ld a,(hl)
+  sub d
+  cp 10
+  jr z,@t
+  cp $F6                   ; -10
+  ret nz
+@t:
+  ld hl,drpg
+  ld a,(hl)
+  xor 1
+  ld (hl),a
+  jp all_dirty
+
 toggle_mute:
   ld a,(scr)
   or a
   jr z,@seq
   cp 6
   jr z,@mx
+  cp 7
+  ld a,(rl_trk)
+  jr z,@mel
   ld a,(curx+1)            ; pantalla TRK: pista de la columna
   call div5
   jr @mel
@@ -692,7 +791,9 @@ toggle_mute:
   jr nc,@m2
   ld hl,bits
   rst $08
-  ld hl,mute_d
+  ld b,a
+  call drum_mute
+  ld a,b
   jr @x
 @m2:
   sub 8
@@ -712,10 +813,13 @@ toggle_play:
   ld (a_step),a
   ld a,(scr)
   ld b,0                   ; posicion inicial
+  cp 7
+  jr z,@pat
   cp 5                     ; en GAME y MIX suena la cancion desde el principio
   jr nc,@pos
   cp 3
   jr z,@song
+@pat:
   ld a,(cur_pat)
   ld c,1
   jr @run
@@ -859,7 +963,7 @@ u_seq:
   and B_B
   jr nz,@bmod
   ld bc,15*256+10
-  call move
+  call lane_move
   ld a,(new)
   rla
   jr c,@a
@@ -893,14 +997,20 @@ u_seq:
   or a
   ret nz
   ld a,(cury)
+  call lane_ix
   ld (pv_req),a
   ret
 @cell:                     ; HL = paso bajo el cursor, C = bit de la fila
   ld hl,bits
   rst $08
   ld c,a
+  call drum_ptr
   ld a,(curx)
-  jp pat_at
+  add a,l
+  ld l,a
+  ret nc
+  inc h
+  ret
 @mel:
   call @melcell
   call toggle_note
@@ -1331,7 +1441,12 @@ u_song:
   or a
   jr nz,@paste
   ldir
-  inc a
+  ld a,(cur_pat)
+  call pat2_addr
+  ld de,clip2
+  ld bc,32
+  ldir
+  ld a,1
   ld (clip_ok),a
   ld (toolmsg),a
   ret
@@ -1340,6 +1455,12 @@ u_song:
   or a
   ret z
   ex de,hl
+  ldir
+  ld a,(cur_pat)
+  call pat2_addr
+  ex de,hl
+  ld hl,clip2
+  ld bc,32
   ldir
   ld a,2
   ld (toolmsg),a
@@ -1433,25 +1554,41 @@ u_demo:
   jr z,@a
   xor a
   ld (confirm),a
-  ld a,(cury+4)
+  call demo_page
   push af
   ld bc,NDEMOS+1
   call move
-  ld hl,cury+4
+  pop de                   ; D = pagina de antes
   ld a,(new)
   and B_L+B_R
   jr z,@ud
-  ld a,(hl)                ; izquierda o derecha: la otra pagina
-  xor 8
-  cp NDEMOS+1
-  jr nz,@pg
-  dec a                    ; frente a la fila 7 esta la opcion de sonido
+  rra                      ; izquierda o derecha: la pagina de al lado, con vuelta
+  ld a,d
+  jr nc,@left
+  inc a
+  cp NDEMOS/8+1
+  jr c,@pg
+  xor a
+  jr @pg
+@left:
+  sub 1
+  jr nc,@pg
+  ld a,NDEMOS/8
 @pg:
+  call times8
+  ld b,a
+  ld hl,cury+4
+  ld a,(hl)
+  and 7                    ; la misma fila, o la ultima si no llega
+  add a,b
+  cp NDEMOS+1
+  jr c,@row
+  ld a,NDEMOS
+@row:
   ld (hl),a
 @ud:
-  pop af
-  xor (hl)
-  and 8
+  call demo_page
+  cp d
   call nz,page_dirty
   ld a,1
   ld (dirty+13),a
@@ -1487,6 +1624,19 @@ u_demo:
   ld (confirm),a
   jp all_dirty
 
+; A = pagina de la lista de demos. SOUND CHIP se ve en todas: cuenta como la ultima
+demo_page:
+  ld a,(cury+4)
+  cp NDEMOS+1
+  jr c,@1
+  dec a
+@1:
+  rrca
+  rrca
+  rrca
+  and 31
+  ret
+
 page_dirty:                ; redibuja las filas 3 a 22
   ld hl,dirty+3
   ld b,20
@@ -1494,6 +1644,23 @@ page_dirty:                ; redibuja las filas 3 a 22
   ld (hl),1
   inc hl
   djnz @l
+  ret
+
+; segunda pagina de bateria vacia y a todo volumen
+ext_clear:
+  ld hl,s_pat2
+  ld de,s_pat2+1
+  ld bc,1023
+  ld (hl),0
+  ldir
+  ld hl,s_mix2
+  ld b,8
+@l:
+  ld (hl),0
+  inc hl
+  djnz @l
+  ld hl,$3250
+  ld (x_mag),hl
   ret
 
 ; los 16 instrumentos: 0-7 de la cabecera de la cancion y 8-15 de fabrica
@@ -1517,6 +1684,8 @@ load_demo:
   ld (s_magic),a           ; si se apaga a mitad de la carga no queda una cancion rota
   ld (mute_d),a
   ld (mute_m),a
+  ld (mute_x),a
+  ld (drpg),a
   ld (cur_pat),a
   ld (vis_pat),a
   ld (vis_pos),a
@@ -1527,6 +1696,7 @@ load_demo:
   ld bc,5631
   ld (hl),a
   ldir
+  call ext_clear
   pop af
   push af
   ld hl,demo_b
@@ -1545,6 +1715,7 @@ load_demo:
   push hl
   ld hl,demo_n
   rst $08
+  ld (dnum),a
   pop hl
   or a
   jr z,@end
@@ -1556,6 +1727,24 @@ load_demo:
   dec a
   jr nz,@pat
 @end:
+  ld a,(s_pad)             ; 1 = trae la segunda pagina de bateria
+  or a
+  jr z,@one
+  xor a
+  ld (s_pad),a
+  ld de,s_pat2
+  ld a,(dnum)
+@p2:
+  push af
+  ld bc,32
+  call @copy
+  pop af
+  dec a
+  jr nz,@p2
+  ld de,s_mix2
+  ld bc,8
+  call @copy
+@one:
   call inst_init
   ld hl,magic
   ld de,s_magic
@@ -1598,6 +1787,11 @@ pat_dirty:                 ; cambio de patron
   ld a,(scr)
   cp 2
   jr c,all_dirty
+  cp 7
+  jr nz,@s
+  call roll_focus
+  jp all_dirty
+@s:
   cp 3
   ret nz
   ld a,1
@@ -1819,7 +2013,7 @@ b_tabs:
   inc hl
   inc bc
   ld a,c
-  cp lo(tab_ord+7)
+  cp lo(tab_ord+8)
   jr nz,@l
   ret
 
@@ -1827,6 +2021,11 @@ b_help:
   ld a,GRAY
   ld (col),a
   ld a,(scr)
+  cp 7
+  jr nz,@nr
+  ld a,11
+  jr @h
+@nr:
   cp 5
   jr nz,@h
   ld a,(g_mode)
@@ -1855,7 +2054,12 @@ b_seq:
   ld a,8
   call at_x
   ld de,t_steps
-  jp puts
+  call puts
+  ld a,2                   ; pagina de bateria
+  call at_x
+  ld de,t_drpg
+  ld a,(drpg)
+  jp puts_n
 @lanes:
   sub 4
   ret c
@@ -1878,8 +2082,10 @@ b_seq:
   ld hl,bits
   rst $08
   ld c,a                   ; C = bit de la fila
+  call drum_ptr
+  push hl
+  pop ix
   pop hl
-  ld ix,(ptr)
   ld b,0                   ; B = paso
 @dl:
   ld a,(ix+0)
@@ -2002,6 +2208,7 @@ lane_label:
   jr nz,@w
   ld (col),a               ; lo que siga en la linea va en blanco
   ld a,(tmp1)
+  call lane_ix
   add a,a
   add a,a
   ld hl,lane_tiles
@@ -2018,6 +2225,7 @@ lane_label:
   ld a,GRAY
   ld (col),a
   ld a,(tmp1)
+  call lane_ix
   add a,a
   add a,a
   ld hl,lane_names
@@ -2042,7 +2250,11 @@ lane_label:
 is_muted:
   push hl
   push bc
-  ld bc,mute_d
+  ld b,a
+  call drum_mute
+  ld a,b
+  ld b,h
+  ld c,l
   cp 8
   jr c,@d
   sub 8
@@ -2571,25 +2783,27 @@ b_demo:
   jr nz,@msg
   ld a,GRAY
   ld (col),a
-  ld de,t_page
-  ld a,(cury+4)
-  rrca
-  rrca
-  rrca
-  and 1
-  call skipstr
+  ld de,t_page             ; PAGE x OF y
   ld a,3
   call at_x
+  call puts
+  call demo_page
+  inc a
+  call puthex
+  call puts
+  ld a,NDEMOS/8+1
+  call puthex
   jp puts
 @name:
   ld b,a
-  ld a,(cury+4)
-  and 8
+  call demo_page
+  call times8
   add a,b
   cp NDEMOS+1
-  ret z
-  ld de,t_demo
-  call skipstr
+  ret nc
+  ld hl,demo_t
+  rst $10
+  ex de,hl
   ld a,3
   call at_x
   jp puts
@@ -2689,7 +2903,7 @@ sprites:
   ld a,(g_mode)
   and 3
   jr z,@pos
-  ld de,4*256+247
+  ld de,20*256+247
 @pos:
   ld a,(play)
   or a
@@ -2698,7 +2912,7 @@ sprites:
   and 3
   jr nz,@still
   ld a,d
-  xor 5                    ; 174 -> 171, 4 -> 1
+  xor 5                    ; 174 -> 171, 20 -> 17
   ld d,a
 @still:
   ld c,7
@@ -2761,9 +2975,19 @@ s_seq:
   call spr
 @leds:
   ld hl,led
+  ld a,(drpg)
+  or a
+  jr z,@p1
+  ld hl,led+11
+@p1:
   ld bc,11*256+6
   ld e,48
 @l:
+  ld a,b
+  cp 3
+  jr nz,@dr
+  ld hl,led+8              ; bajo y synths, iguales en las dos paginas
+@dr:
   ld a,(hl)
   inc hl
   or a
@@ -3154,5 +3378,6 @@ vline:
 .include "splash.asm"
 .include "rooms.asm"
 .include "mixer.asm"
+.include "roll.asm"
 .include "data.asm"
 .include "../build/gen.asm"

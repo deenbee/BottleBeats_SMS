@@ -303,7 +303,7 @@ walk_load:
   ld de,WK_VRAM
   add hl,de
   call vaddr
-  ld a,7
+  ld a,4
   call rom_on
   pop hl
   ld e,(ix+0)

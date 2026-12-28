@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import asmz80
+import sav2demo
 import mkchr
 import mkrace
 import rooms
@@ -21,7 +22,8 @@ CLK = dict(ntsc=3579545, pal=3546893)      # reloj del Z80 y del PSG
 FPS = {k: v / (228 * n) for (k, v), n in zip(CLK.items(), (262, 313))}
 BANK = 0x4000
 FX = "-ASVRPDNC"
-DEMOBANKS = [2, 5]
+DEMOBANKS = [2, 5, *range(8, 16)]         # del 8 en adelante la ROM pasa a 256 KB
+MAXDEMOS = 62
 WAVE = [2, 1, 0, 1]                        # duty de la NES (12, 25, 50, 75%) -> onda: 0 square 1 pluck 2 buzz 3 octave
 NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
@@ -105,6 +107,11 @@ NOISE = [
     [(13, 4), (3, 4), (13, 5), (3, 4), (14, 4), (10, 5), (8, 4), (6, 5), (4, 4), (2, 4), (1, 4)],     # clap
     [],
     [(10, 0), (7, 0), (4, 0), (2, 0)],                                                          # perc
+    # segunda pagina
+    [(11, 4), (5, 4)],                                                                          # rim
+    [(4, 4), (8, 4), (10, 4), (6, 4), (3, 4), (1, 4)],                                          # shaker
+    [(9, 4), (6, 4), (5, 4), (5, 4), (4, 4), (4, 4), (3, 4), (3, 4), (3, 4), (2, 4), (2, 4), (2, 4), (1, 4), (1, 4)],     # ride
+    [(15, 5), (14, 4)] + [(max(1, round(13 * .925 ** i)), 4 + (i % 3 == 1)) for i in range(34)],     # crash
 ]
 # Tono 3: (volumen, Hz) por cuadro. Por debajo de 109 Hz sale por el ruido periodico si esta libre
 TONE = [
@@ -112,6 +119,13 @@ TONE = [
     [(13, 260), (11, 200), (8, 170)],                                                             # snare
     [(14, 210), (14, 185), (13, 165), (12, 150), (11, 138), (10, 128), (8, 120), (6, 114), (4, 110), (2, 110)],
     [(15, 420), (15, 240), (15, 150), (15, 112), (14, 84), (13, 72), (12, 64), (10, 58), (8, 54), (6, 50), (3, 48)],   # smpl
+    # segunda pagina
+    [(14, 420), (14, 345), (13, 326), (11, 318), (9, 314), (7, 312), (5, 310), (3, 310)],            # conga aguda
+    [(15, 290), (15, 226), (14, 210), (12, 203), (10, 200), (8, 198), (6, 196), (4, 196), (2, 196)],  # conga grave
+    [(v, (540, 800)[i % 2]) for i, v in enumerate((14, 14, 12, 11, 9, 8, 6, 5, 4, 3, 2, 1))],        # cencerro
+    [(15, 2500), (13, 2500), (9, 2500), (5, 2500), (2, 2500)],                                       # clave
+    [(13, 1700), (10, 1700), (5, 1650)],                                                             # rim
+    [(9, 3300), (6, 3300), (4, 3300), (2, 3300)],                                                    # ride
 ]
 # Los mismos golpes en FM: un canal entero para ellos, asi que duran mas
 FMTONE = [
@@ -119,6 +133,8 @@ FMTONE = [
     [(14, 290), (12, 215), (9, 185), (6, 175), (3, 170)],
     [(15, 230), (15, 190), (14, 165), (13, 148), (12, 135), (10, 126), (9, 118), (7, 112), (5, 107), (3, 104), (1, 102)],
     [(15, 420), (15, 240), (15, 150), (15, 108), (15, 84), (15, 70), (15, 62), (14, 57), (13, 53), (12, 50), (11, 48), (10, 46), (8, 45), (7, 44), (5, 43), (3, 42), (1, 42)],
+    [(15, 430), (15, 350), (14, 330), (13, 320), (12, 315), (10, 312), (8, 310), (6, 309), (4, 308), (2, 308)],
+    [(15, 300), (15, 232), (15, 214), (14, 206), (13, 201), (11, 198), (10, 197), (8, 196), (6, 195), (4, 195), (2, 195)],
 ]
 
 
@@ -154,17 +170,21 @@ def gen(race):
     for k, v in words.items():
         o += [f"{k}:\n", word_rows(v)]
     empty = dict(name="EMPTY", bpm=125, swing=0, inst=songs.TECHNO["inst"], patterns=[], order=[1])
-    allsongs = [song_bytes(s) for s in songs.SONGS + [empty]]
-    assert len(songs.SONGS) <= 14 and len(songs.TITLES) == len(allsongs)
-    banks, pos = [b""], []                       # cada cancion entera en un banco
+    own = sav2demo.load()                        # las de demos/, detras de las de fabrica
+    allsongs = [song_bytes(s) for s in songs.SONGS] + [(b, n) for _, b, n in own] + [song_bytes(empty)]
+    titles = songs.TITLES[:-1] + [t for t, _, _ in own] + songs.TITLES[-1:]
+    assert len(titles) == len(allsongs) and len(titles) - 1 <= MAXDEMOS
+    banks, pos = [b"", b""], []                  # cada cancion entera en un banco, el primero donde entre
     for b, n in allsongs:
-        if len(banks[-1]) + len(b) > BANK:
+        k = next((k for k, v in enumerate(banks) if len(v) + len(b) <= BANK), len(banks))
+        if k == len(banks):
             banks.append(b"")
-        pos.append((0x8000 + len(banks[-1]), n, DEMOBANKS[len(banks) - 1]))
-        banks[-1] += bytes(b)
+        pos.append((0x8000 + len(banks[k]), n, DEMOBANKS[k]))
+        banks[k] += bytes(b)
     o += ["demo_ptr:\n", word_rows(p[0] for p in pos), "demo_n:\n", byte_rows(p[1] for p in pos),
           "demo_b:\n", byte_rows(p[2] for p in pos), "def_inst:\n", byte_rows(inst_bytes(songs.INST2, songs.FM2))]
-    o.append("t_demo:\n" + "".join(f'  .byte "{t}",0\n' for t in songs.TITLES))
+    o += [f"NDEMOS = {len(titles) - 1}\n", "demo_t:\n", word_rows(f"t_d{i}" for i in range(len(titles)))]
+    o += [f't_d{i}: .byte "{t}",0\n' for i, t in enumerate(titles)]
     return "".join(o), banks
 
 
@@ -185,10 +205,10 @@ def main():
     race[3].update(introcon)
     slot = walker.SLOT                          # el que cruza va delante de los tiles del cuarto
     roomimg, roomdata, roomcon, roompos, roompal = rooms.build(first + slot, 192 - first - slot)
-    cast, race[4]["wk_tab"], race[4]["wk_pal"] = walker.build(0x8000 + len(roomimg))
+    cast, race[4]["wk_tab"], race[4]["wk_pal"] = walker.build(0x8000 + len(race[0]))
     roomcon.update(WK_TILE=first, WK_VRAM=roomcon["RM_VRAM"] - slot * 32, WK_N=len(walker.CAST))
-    roomimg += cast
-    assert len(roomimg) <= BANK
+    raceimg = race[0] + cast                    # en el banco de la carrera, que tiene lugar
+    assert max(len(roomimg), len(raceimg)) <= BANK
     race[3].update(roomcon, RM_LISTS=0x8000 + len(intro) + 576 * roomcon["RM_N"])
     race[2].update(rm_ptr=[0x8000 + len(intro) + 576 * i for i in range(roomcon["RM_N"])], rm_list=roompos)
     race[4]["r_bgpal"] = list(race[4]["r_bgpal"]) + roompal          # paletas 1-3 de la carrera, 4 en adelante de los cuartos
@@ -201,20 +221,21 @@ def main():
     src = sorted(x for x in os.listdir(os.path.join(ROOT, "src")) if x.endswith(".asm"))
     # firma de la version: cambia con cualquier cambio de codigo, datos o graficos
     crc = zlib.crc32((text + "".join(open(os.path.join(ROOT, "src", x), encoding="utf-8").read() for x in src)).encode())
-    crc = zlib.crc32(bg + spr + race[0] + intro + roomimg + b"".join(demos), crc)
+    crc = zlib.crc32(bg + spr + raceimg + intro + roomimg + b"".join(demos), crc)
     os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
     with open(os.path.join(ROOT, "build", "gen.asm"), "w", newline="\n") as f:
         f.write(text + f"BUILD = {crc & 0xFFFF or 1}\n")
     a = asmz80.assemble(os.path.join(ROOT, "src", "main.asm"))
     # bancos de 16 KB: 0-1 codigo, 2 demos, 3 graficos de la interfaz, 4 graficos de la carrera, 5 mas demos, 6 pantalla de inicio y mapas de los cuartos, 7 sus tiles
-    rom = bytearray(bytes(a.out) + b"".join(b.ljust(BANK, b"\xff") for b in (demos[0], bg + spr, race[0], demos[1], intro, roomimg)))
-    assert len(demos) == 2 and len(rom) == 8 * BANK
-    rom = rom.ljust(8 * BANK, b"\xff")
-    # cabecera de Sega: suma de comprobacion de los 128 KB sin la cabecera, region SMS export
+    rom = bytearray(bytes(a.out) + b"".join(b.ljust(BANK, b"\xff") for b in (demos[0], bg + spr, raceimg, demos[1], intro, roomimg)))
+    assert len(rom) == 8 * BANK
+    if len(demos) > 2:
+        rom = (rom + b"".join(b.ljust(BANK, b"\xff") for b in demos[2:])).ljust(16 * BANK, b"\xff")
+    # cabecera de Sega: suma de comprobacion de toda la ROM sin la cabecera, region SMS export
     rom[0x7FF0:0x8000] = b"TMR SEGA" + bytes(8)
     s = sum(rom[:0x7FF0]) + sum(rom[0x8000:]) & 0xFFFF
     rom[0x7FFA:0x7FFC] = bytes([s & 255, s >> 8])
-    rom[0x7FFF] = 0x4F
+    rom[0x7FFF] = 0x4F if len(rom) == 8 * BANK else 0x40
     path = os.path.join(ROOT, "build", "bottlebeats.sms")
     open(path, "wb").write(rom)
     with open(os.path.join(ROOT, "build", "symbols.txt"), "w") as f:

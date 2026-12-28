@@ -9,7 +9,7 @@ sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)),
                 os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools")]
 os.environ.setdefault("FM", "1")
 import songs
-from sms import FM, REGION, SYM, VSIZE, Sms, check, forget
+from sms import FM, REGION, SYM, VSIZE, Sms, check, emulator, forget
 
 CLK = dict(Ntsc=3579545, Pal=3546893)[REGION]
 FNUM = CLK / 72 / 2 ** 19
@@ -40,8 +40,14 @@ if len(sys.argv) < 2:
     keys = {r: v for f, r, v in n.fm if f <= t2}
     check("todas las notas sueltas al cambiar", ([keys[0x20 + c] & 16 for c in range(6)], keys[0x0E] & 31), ([0] * 6, 0))
     n = Sms().read("on", "fm_on").read("o", "o_psg").run(save=name)
-    forget(name)
     check("la eleccion queda guardada", (n.mem["on"][0], n.mem["o"][0]), (0, 1))
+    # la marca de la opcion aparece por azar en una RAM sin usar: sigue eligiendo FM
+    sav = os.path.join(emulator(), "Saves", name + ".sav")
+    d = bytearray(open(sav, "rb").read())
+    d[SYM["o_mag"] - 0x8000], d[SYM["o_psg"] - 0x8000] = ord("F"), 0xAB
+    open(sav, "wb").write(d)
+    check("basura en la opcion guardada", Sms().read("on", "fm_on").run(save=name).mem["on"][0], 1)
+    forget(name)
 
     # KICK en una cancion vacia: el canal 5 suena fuerte y grave un cuarto de segundo, y despues calla todo
     n = Sms(psg=True).tab(-2).press("U", "U", "A", "A").wait(20).tab(2).press("A")

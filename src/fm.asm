@@ -54,7 +54,11 @@ fm_detect:
   ld (fm_det),a
   ld a,(o_mag)
   cp 'F'
-  jr z,fm_choose
+  jr nz,@new
+  ld a,(o_psg)             ; un valor imposible: la marca era basura de la RAM
+  cp 2
+  jr c,fm_choose
+@new:
   ld a,'F'
   ld (o_mag),a
   xor a
@@ -374,9 +378,10 @@ fm_out:
   ld d,(hl)
   inc hl
   ld (tptr),hl
+  ld hl,t_att
+  call soften
   ld a,(t_lane)
   push de
-  ld hl,s_mix
   call mixvol
   ld (t_vol),a
   pop hl

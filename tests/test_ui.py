@@ -166,13 +166,13 @@ check("al salir vuelve todo", (m["antes"] == m["luego"], m["t0"] == m["t1"], lis
 
 # los que cruzan: por turno, siempre al final de la lista de sprites, y se cargan antes de asomar
 n = Sms().tab(-1).press("A").wait(30)
-for i in range(5):
+for i in range(8):
     n.wait(45).read(f"up{i}", "wk_up").read(f"w{i}", "wk_who").poke("wk_x", [200, 0]).wait(3).read(f"n{i}", "oamn").read(f"x{i}", "SATX", 128)
     n.poke("wk_x", [250, 1]).wait(12)
 n.run()
 m = n.mem
 own = lambda i: [k for k in range(m[f"n{i}"][0]) if SYM["WK_TILE"] <= m[f"x{i}"][2 * k + 1] < SYM["WK_TILE"] + 36]
-check("se turnan los cuatro", [m[f"w{i}"][0] for i in range(5)], [0, 1, 2, 3, 0])
-check("sus tiles llegan a tiempo", [m[f"up{i}"][0] for i in range(5)], [24, 24, 36, 24, 24])
-check("tamano, con el perro", [len(own(i)) for i in range(5)], [18, 18, 24, 18, 18])
-check("van ultimos en la lista", [max(own(i)) == m[f"n{i}"][0] - 1 for i in range(5)], [True] * 5)
+check("se turnan los siete", [m[f"w{i}"][0] for i in range(8)], [0, 1, 2, 3, 4, 5, 6, 0])
+check("sus tiles llegan a tiempo", [m[f"up{i}"][0] for i in range(8)], [24, 24, 36, 24, 24, 24, 24, 24])
+check("tamano, con el perro", [len(own(i)) for i in range(8)], [18, 18, 24, 18, 18, 18, 18, 18])
+check("van ultimos en la lista", [max(own(i)) == m[f"n{i}"][0] - 1 for i in range(8)], [True] * 8)

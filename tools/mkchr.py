@@ -18,11 +18,12 @@ rgb = lambda r, g, b: r | g << 2 | b << 4       # 2 bits por componente
 BGPAL = [rgb(0, 0, 0), rgb(2, 2, 2), rgb(3, 1, 1), rgb(3, 3, 3), rgb(0, 3, 0), rgb(3, 3, 0), rgb(1, 1, 1), rgb(3, 1, 0),
          rgb(0, 2, 3), rgb(2, 1, 3), rgb(3, 3, 1), rgb(2, 3, 3), rgb(3, 2, 3), rgb(0, 1, 1), rgb(1, 1, 2), rgb(0, 0, 1)]
 # sprites: 0 transparente y las cuatro paletas de 3 colores de la NES en fila
-# los blancos repetidos (5, 9 y 11) pasan al 2: el 5 es la linea activa del tracker; 9, 13 y 14, colores de TRK; 15, la trama.
+# los blancos repetidos (5, 9 y 11) pasan al 2: el 11 es la linea activa del tracker; el 5, el violeta de las octavas en ROL (las
+# letras amarillas de TRK con esta paleta); 9, 13 y 14, colores de TRK; 15, la trama.
 # Dentro de Bottle Shooter esos seis son los del que pasa caminando (walker.py)
-SPPAL = [0, rgb(1, 2, 3), rgb(3, 3, 3), rgb(0, 3, 1), rgb(3, 1, 3), rgb(0, 1, 1), rgb(3, 3, 0),
-         rgb(1, 3, 0), rgb(0, 2, 0), rgb(0, 3, 2), rgb(2, 1, 0), rgb(3, 3, 3), rgb(3, 0, 0), rgb(0, 1, 3), rgb(3, 2, 1), rgb(0, 0, 1)]
-BAR = 13, 5                                     # fondo de la linea activa en cada paleta
+SPPAL = [0, rgb(1, 2, 3), rgb(3, 3, 3), rgb(0, 3, 1), rgb(3, 1, 3), rgb(2, 1, 3), rgb(3, 3, 0),
+         rgb(1, 3, 0), rgb(0, 2, 0), rgb(0, 3, 2), rgb(2, 1, 0), rgb(0, 1, 1), rgb(3, 0, 0), rgb(0, 1, 3), rgb(3, 2, 1), rgb(0, 0, 1)]
+BAR = 13, 11                                    # fondo de la linea activa en cada paleta
 
 # color de cada numero de instrumento en TRK: (paleta, color). La paleta 1 es la de los sprites
 INSTCOL = [(0, 7), (0, 8), (0, 9), (0, 4), (1, 4), (1, 7), (0, 2), (0, 3), (1, 10), (1, 9), (1, 1), (0, 10), (0, 11), (0, 12), (1, 13), (1, 14)]
@@ -34,7 +35,8 @@ YELLOW = "#-01234567ABCDEFGO"                      # caracteres de las notas
 
 # nombre y color de cada pista; los synths y el bajo repiten el de sus notas en la grilla
 LANES = (("KICK", 2), ("SNAR", 5), ("HATC", 4), ("HATO", 4), ("CLAP", 12), ("TOM ", 10), ("PERC", 11), ("SMPL", 3),
-         ("BASS", 7), ("SYN1", 8), ("SYN2", 9))
+         ("BASS", 7), ("SYN1", 8), ("SYN2", 9),
+         ("RIM ", 3), ("COWB", 2), ("CONH", 4), ("CONL", 4), ("SHAK", 5), ("CRSH", 5), ("RIDE", 3), ("CLAV", 12))     # segunda pagina
 LANETILES = []                                  # los 4 tiles de cada nombre, lo llena build()
 
 
@@ -126,6 +128,13 @@ def trk():
     disc = ["", "  oooo", " oooooo", " oooooo", " oooooo", " oooooo", "  oooo"]
     led = len(out)
     out.append(weave([[6 if c == "o" else 0 for c in r.ljust(8)] for r in disc + [""]]))
+    # ROL: tecla blanca y negra, celda oscura de cada grupo de pasos y nota que sigue
+    key = len(out)
+    out += [weave([[3 if x < 7 and y < 7 else 0 for x in range(8)] for y in range(8)]), weave([[1 if x < 4 and 1 <= y < 6 else 0 for x in range(8)] for y in range(8)])]
+    dark = len(out)
+    out += [weave([[c if x < 7 and y < 7 and (x in (0, 6) or y in (0, 6)) else 0 for x in range(8)] for y in range(8)]) for c in (14, 6)]
+    tail = len(out)
+    out.append(weave([[1 if 2 <= y <= 4 else 0] * 8 for y in range(8)]))
     # nombres de SYN: atributo y 6 tiles. Las fuentes comunes en la paleta 1 ya dan celeste, blanco y verde sin tiles nuevos
     fonts = {(p, c): k * 64 for k, c in enumerate((3, 1, 2)) for p in (0, 1)}
     seen, labels = {(ch, (0, 5)): i for i, ch in enumerate(YELLOW)}, []
@@ -141,7 +150,7 @@ def trk():
                 row.append(seen[ch, (p, c)])
         labels.append(row)
     return out, dict(synlab=labels, ymap=[v & 255 for v in ymap], barmap=barmap, instattr=[1 | p << 3 for p, _ in INSTCOL]), \
-        dict(TK_INST=inst, TK_BAR=len(base), TK_LED=led)
+        dict(TK_INST=inst, TK_BAR=len(base), TK_LED=led, TK_KEY=key, TK_DARK=dark, TK_TAIL=tail)
 
 
 def build():

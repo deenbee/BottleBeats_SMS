@@ -76,6 +76,7 @@ def rules():
     print("ok la curva empuja hacia afuera")
 
     # fin, record, reinicio, menu, salida a otra pestana
+    forget("carrera")                                     # por si una corrida anterior se corto
     n = race().poke("r_sclo", [44, 1]).poke("r_time", [1]).poke("r_fr", [3]).wait(30)
     n.read("fin", "g_mode").read("r0", "rmode").read("rec", "r_best", 2).read("nuevo", "r_new").wait(40)
     n.press("A").wait(20).read("otra", "rmode").read("cero", "r_sclo", 2).press("D+B").wait(30).read("scr", "scr").read("r1", "rmode")

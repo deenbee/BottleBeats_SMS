@@ -41,7 +41,7 @@ stop_req:  .res 1
 a_step:    .res 1
 a_pat:     .res 1
 a_pos:     .res 1
-pv_req:    .res 1          ; $FF nada, 0-7 bateria, 8-10 melodia
+pv_req:    .res 1          ; $FF nada, 0-7 bateria, 8-10 melodia, 11-18 segunda pagina
 pv_note:   .res 1
 pv_inst:   .res 1
 pv_par:    .res 1
@@ -64,7 +64,14 @@ t_on:      .res 1
 t_lane:    .res 1
 t_vol:     .res 1
 lastnz:    .res 1          ; ultimo control de ruido escrito
-led:       .res 11
+led:       .res 19         ; 0-7 bateria, 8-10 melodia, 11-18 segunda pagina de bateria
+d_used:    .res 1          ; canales que ya tomo este paso: bit 0 ruido, 1 tono, 2 PSG libre en FM
+t_att:     .res 1          ; atenuacion del golpe sin acento (segunda pagina)
+x_on:      .res 1          ; golpe agudo de la segunda pagina en FM: tono 3 del PSG
+xptr:      .res 2
+x_lane:    .res 1
+x_att:     .res 1
+x_vol:     .res 1
 .code
 
 voice_init:
@@ -147,9 +154,15 @@ audio:
   push af
   call z,voices_out
   pop af
-  call nz,fm_out
+  jr z,@nofm
+  call x_out
+  call fm_out
+@nofm:
+  ld a,(scr)               ; los juegos no muestran las luces y necesitan el tiempo
+  cp 5
+  ret z
   ld hl,led
-  ld b,11
+  ld b,19
 @ld:
   ld a,(hl)
   or a
@@ -192,6 +205,8 @@ swing:
 do_step:
   ld a,1
   ld (fm_skip),a
+  xor a
+  ld (d_used),a
   ld a,(a_pat)
   ld (vis_pat),a
   call pat_addr
@@ -215,6 +230,29 @@ do_step:
   inc (hl)
   call drum_hit
 @nodr:
+  ld a,(a_pat)             ; s_pat2 + patron * 32 + paso
+  rrca
+  rrca
+  rrca
+  ld l,a
+  and 3
+  add a,hi(s_pat2)
+  ld h,a
+  ld a,(vis_step)
+  xor l
+  and $1F
+  xor l
+  ld l,a
+  ld a,(mute_x)
+  cpl
+  and (hl)
+  jr z,@nox
+  ld c,a
+  ld de,16
+  add hl,de
+  ld b,(hl)                ; no cuenta para los juegos: ya caen botellas con la primera pagina
+  call drum_x
+@nox:
   ; melodia
   ld ix,V2
   call @mel
@@ -283,12 +321,23 @@ do_preview:
   ret z
   ld hl,pv_req
   ld (hl),$FF
+  ld hl,d_used
+  ld (hl),0
+  cp 11
+  jr nc,@px
   cp 8
   jr nc,@mel
   ld hl,bits
   rst $08
   ld b,$FF
   jr drum_hit
+@px:
+  sub 11
+  ld hl,bits
+  rst $08
+  ld c,a
+  ld b,$FF
+  jp drum_x
 @mel:
   sub 8
   ld ix,V0
@@ -362,6 +411,11 @@ drum_hit:
   ld a,e
   ld (n_lane),a
   ld a,d
+  or a                     ; el click del kick deja lugar a la segunda pagina
+  ld hl,d_used
+  jr z,@click
+  set 0,(hl)
+@click:
   ld hl,nmac
   rst $10
   ld (nptr),hl
@@ -389,6 +443,13 @@ drum_hit:
 @tset:
   ld a,e
   ld (t_lane),a
+  dec a                    ; el cuerpo del snare tambien
+  ld hl,d_used
+  jr z,@body
+  set 1,(hl)
+@body:
+  xor a
+  ld (t_att),a
   ld a,(fm_on)
   or a
   ld a,d
@@ -401,6 +462,165 @@ drum_hit:
   ld a,1
   ld (t_on),a
   ld (fm_tkon),a
+  ret
+
+; ------------------------------------------------------------
+; Segunda pagina de bateria. C = filas, B = acentos. Cada golpe toma los canales que queden libres.
+; Suena completa tambien dentro de los juegos; ahi solo se ahorran las luces, que no se ven
+drum_x:
+  ld a,(scr)
+  cp 5
+  jr z,@go
+  ld hl,led+11
+  ld a,c
+  ld d,8
+@ld:
+  rra
+  jr nc,@l1
+  ld (hl),6
+@l1:
+  inc hl
+  dec d
+  jr nz,@ld
+@go:
+  ld ix,x_tab
+  ld d,8
+@l:
+  ld a,(ix+0)
+  and c
+  jr z,@n
+  push bc
+  push de
+  and b
+  ld e,0                   ; E = atenuacion por falta de acento, D = fila
+  jr nz,@ac
+  ld e,3
+@ac:
+  ld d,(ix+1)
+  ld a,d
+  call mix_abs
+  cp 15
+  jr z,@s                  ; volumen 0: no ocupa canales
+  ld a,(ix+2)
+  cp $FF
+  jr z,@t
+  ld hl,d_used
+  bit 0,(hl)
+  jr nz,@t
+  set 0,(hl)
+  ld hl,nmac
+  rst $10
+  ld (nptr),hl
+  ld a,d
+  ld (n_lane),a
+  ld a,e
+  ld (n_att),a
+  ld a,1
+  ld (n_on),a
+@t:
+  ld a,(ix+3)
+  cp $FF
+  jr z,@s
+  ld b,a
+  and $7F
+  ld c,a
+  ld a,(fm_on)
+  or a
+  ld hl,tmac
+  jr z,@tone
+  bit 7,b
+  jr nz,@x
+  ld hl,fmac
+@tone:
+  ld a,(d_used)
+  bit 1,a
+  jr nz,@s
+  or 2
+  ld (d_used),a
+  ld a,c
+  rst $10
+  ld (tptr),hl
+  ld a,d
+  ld (t_lane),a
+  ld a,e
+  ld (t_att),a
+  ld a,1
+  ld (t_on),a
+  ld (fm_tkon),a
+  jr @s
+@x:
+  ld a,(d_used)
+  bit 2,a
+  jr nz,@s
+  or 4
+  ld (d_used),a
+  ld a,c
+  rst $10
+  ld (xptr),hl
+  ld a,d
+  ld (x_lane),a
+  ld a,e
+  ld (x_att),a
+  ld a,1
+  ld (x_on),a
+@s:
+  pop de
+  pop bc
+@n:
+  inc ix
+  inc ix
+  inc ix
+  inc ix
+  dec d
+  jr nz,@l
+  ret
+
+; golpe agudo en FM, un cuadro despues del paso como el resto de la bateria
+x_out:
+  ld a,(fm_skip)
+  or a
+  ret nz
+  ld a,(x_on)
+  or a
+  ret z
+  ld hl,(xptr)
+  ld a,(hl)
+  cp $FF
+  jr z,@end
+  ld b,a
+  inc hl
+  ld e,(hl)
+  inc hl
+  ld d,(hl)
+  inc hl
+  ld (xptr),hl
+  ld hl,x_att
+  call soften
+  ld a,(x_lane)
+  call mixvol
+  ld (x_vol),a
+  ld b,a
+  ex de,hl
+  ld c,PSG_T3
+  call psg_fold
+  ld a,b
+  ld b,$D0
+  jp psg_vol
+@end:
+  xor a
+  ld (x_on),a
+  ld a,$DF
+  out (PSG),a
+  ret
+; volumen B menos la atenuacion (HL), sin bajar de 1
+soften:
+  ld a,b
+  sub (hl)
+  jr z,@1
+  ld b,a
+  ret nc
+@1:
+  ld b,1
   ret
 
 ; ------------------------------------------------------------
@@ -654,7 +874,7 @@ voice:
   call mul
   ld b,a
   ld a,(ix+TRACK)
-  ld hl,s_mix+8
+  add a,8
   call mixvol
   ld (ix+VOL),a
   ; --- barrido de onda
@@ -767,8 +987,13 @@ mul:
   ld h,hi(multab)
   ld a,(hl)
   ret
-; volumen B por la pista A del mixer (HL = s_mix)
+; volumen B por la fila A del mixer (0-18)
 mixvol:
+  ld hl,s_mix
+  cp 11
+  jr c,@a
+  ld hl,s_mix2-11
+@a:
   rst $08
   xor 15
   jr mul
@@ -819,7 +1044,6 @@ drums_out:
 @v:
   ld b,a
   ld a,(n_lane)
-  ld hl,s_mix
   call mixvol
   ld (n_vol),a
   ld b,$F0
@@ -888,8 +1112,9 @@ voices_out:
   ld d,(hl)
   inc hl
   ld (tptr),hl
+  ld hl,t_att
+  call soften
   ld a,(t_lane)
-  ld hl,s_mix
   call mixvol
   ld (t_vol),a
   ld b,a

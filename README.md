@@ -15,6 +15,7 @@
 | | |
 | :---: | :---: |
 | <img src="docs/screenshots/note.png" width="384"><br>**TRK**: tracker view | <img src="docs/screenshots/syn.png" width="384"><br>**SYN**: 16 instruments |
+| <img src="docs/screenshots/roll.png" width="384"><br>**ROL**: piano roll | <img src="docs/screenshots/seq2.png" width="384"><br>**SEQ**, page 2: 8 more drums |
 | <img src="docs/screenshots/song.png" width="384"><br>**SONG**: tempo, swing, copy/paste and pattern order | <img src="docs/screenshots/demo.png" width="384"><br>**DEMO**: built-in songs and controls |
 | <img src="docs/screenshots/game.png" width="384"><br>**GAME**: Bottle Shooter | <img src="docs/screenshots/mix.png" width="384"><br>**MIX**: volume, mute, solo and VU meters |
 | <img src="docs/screenshots/racer.png" width="384"><br>**GAME**: Bottle Racer | <img src="docs/screenshots/racer2.png" width="384"><br>Three landscapes |
@@ -22,10 +23,11 @@
 
 ## Features
 
-- 8 drum rows with accents, a bass and two synths, on a 16-step grid
+- 16 drum rows with accents on two pages, a bass and two synths, on a 16-step grid
+- Piano roll for the bass and the synths
 - 32 patterns of 1 to 16 steps, and songs of up to 128 positions
 - 16 editable instruments and 8 effects per step, 40 to 250 BPM, with swing
-- Mixer with volume, mute, solo and VU meter for all 11 tracks
+- Mixer with volume, mute, solo and VU meter for all 19 tracks
 - The song is saved automatically in battery-backed cartridge RAM (one song at a time)
 - Fourteen demos and two games driven by your own song
 - FM sound (YM2413) on consoles that have it, detected automatically. The PSG version is always available
@@ -45,7 +47,7 @@ The pad has two buttons, so holding **1** and then pressing **2** replaces Selec
 | Hold 1, press 2, release | Play / stop (also the PAUSE button). Plays the song in SONG, MIX and GAME, loops the pattern elsewhere |
 | Hold 1, hold 2, left / right | Change tab |
 | Hold 1, hold 2, up / down | Change pattern (A1 to D8) |
-| Tap 1 | SEQ and TRK: mute the track. MIX: solo. Shooter, results and ABOUT: menu |
+| Tap 1 | SEQ, TRK and ROL: mute the track. MIX: solo. Shooter, results and ABOUT: menu |
 
 Any button skips the start screen.
 
@@ -53,6 +55,7 @@ Any button skips the start screen.
 |---|---|---|
 | SEQ | Add or remove the step | Drums: accent. Melody: note (up/down) and octave (left/right) |
 | TRK | Note, OFF, empty | Change note, instrument, effect or parameter |
+| ROL | Note at the cursor. On the same note: OFF, then empty | Up/down: instrument. Left/right: track |
 | SYN | Listen to the instrument. Two pages: 0-7 and 8-F | Change the value |
 | MIX | Mute. Left / right: volume | |
 | SONG | COPY, PASTE, or end the song at that position | Change the value (left/right: by 8) |
@@ -60,6 +63,9 @@ Any button skips the start screen.
 | GAME | Shooter: shoot (hold: every 8th note). Racer: accelerate | Racer: 1 brakes, down + 1 leaves |
 
 In TRK, a bar follows the playing step, a light next to each column name blinks with every note, and each instrument number has its own color.
+SEQ and MIX have a second page of drums: rim, cowbell, two congas, shaker, crash, ride and clave. Move the cursor past the last or the first row to change page.
+In ROL, the note names change color with the octave, and the gray line shows how long each note is held.
+The screen shortens the last three tab names: SNG is SONG, DEM is DEMO and GAM is GAME.
 In GAME, the third entry, ABOUT, shows the version, credits, donation and GitHub addresses.
 
 ## Sound
@@ -92,6 +98,8 @@ The last row of the DEMO tab, SOUND CHIP, switches between PSG and FM, and the c
 | KICK, SNAR, HATC, HATO, TOM | FM rhythm section |
 | Body of KICK, SNAR, TOM and SMPL | Their own FM channel, with a pitch drop |
 | CLAP, PERC and the click of KICK, SNAR and TOM | PSG noise |
+| Second page: congas | The same FM channel as the drum bodies |
+| Second page: cowbell, clave, rim and ride | PSG tone, with PSG noise for rim, ride, shaker and crash |
 
 - The **FM** row in SYN picks the voice of each instrument: 1 to 15 are the voices built into the chip, 0 chooses one from the track and WAVE.
 - Envelopes, effects and volumes work as in PSG. Effect **W** picks one of four voices.
@@ -124,7 +132,7 @@ On PSG they differ mostly in envelope, wave and vibrato. Songs saved before 1.2 
 
 **Bottle Shooter:** the sounds of the song drop the bottles. Green 10, wine 20, potion 30 (triple shot), ice 20 (slow motion),
 jug 50 (3 hits), gold 100. Do not shoot the bomb. Five hits in a row raise the multiplier, up to x8.
-Each level has its own dimly lit room, six in all, and four characters take turns walking by.
+Each level has its own dimly lit room, six in all, and seven characters take turns walking by.
 
 **Bottle Racer:** dodge bottles (10), pass rivals (50), catch gold bottles (100 and turbo) and reach the checkpoints for more time.
 
@@ -137,9 +145,23 @@ pip install -r requirements.txt
 python tools/build.py
 ```
 
-- `src/main.asm`: interface and video. `src/audio.asm`: sound engine. `src/fm.asm`: FM output. `src/mixer.asm`, `src/game.asm`, `src/race.asm`, `src/data.asm`
+- `src/main.asm`: interface and video. `src/audio.asm`: sound engine. `src/fm.asm`: FM output. `src/mixer.asm`, `src/roll.asm`, `src/game.asm`, `src/race.asm`, `src/data.asm`
 - `tools/songs.py`: the demos, as editable text. `tools/asmz80.py`: assembler. `tools/mkchr.py`, `tools/mkrace.py`: graphics
 - `src/splash.asm`, `tools/splash.py`: start screen. `src/rooms.asm`, `tools/rooms.py`, `tools/walker.py`: Bottle Shooter rooms and the characters that cross them. `tools/splash_art.py` redraws it (only needed to change it; uses Pillow and Arial Black)
+
+## Your own demos
+
+Compose in the ROM with Mesen, then turn the saved song into a built-in demo:
+
+```
+python tools/sav2demo.py path/to/bottlebeats_1.mss
+python tools/sav2demo.py path/to/bottlebeats_1.mss "MY SONG"
+python tools/build.py
+```
+
+The first command only describes the song. The second adds it to `demos/`, and the build puts every song in that folder in the DEMO tab.
+It reads Mesen save states (`.mss`, Shift+F1 to Shift+F7 by default, one song per slot) and also the `.sav` file, which Mesen writes when it closes. In RetroArch use the Genesis Plus GX core, set its YM2413 option to enabled for FM sound, and pass the `.srm` file; RetroArch save states are not supported.
+A demo carries up to 8 of its own instruments, and patterns that are not in the SONG tab are left out. With more than about 4 extra demos the ROM grows to 256 KB; the limit is 62 in total.
 
 ## Tests
 
@@ -148,6 +170,8 @@ Build first. The tests need Windows and `Mesen.exe` in this folder, or its path 
 ```
 python tests/test_ui.py
 python tests/test_mix.py
+python tests/test_perc.py
+python tests/test_roll.py
 python tests/test_region.py
 python tests/test_game.py
 python tests/test_game.py carga
@@ -156,6 +180,7 @@ python tests/test_race.py carga
 python tests/test_audio.py 0
 python tests/test_fm.py
 python tests/test_fm.py 0
+python tests/test_sav.py
 ```
 
 `carga` checks each game under load. The number, 0 to 13, picks the demo. `REGION` can be `Ntsc` or `Pal`. `FM=0` emulates a console without the YM2413.
@@ -186,7 +211,7 @@ El control tiene dos botones: mantener **1** y después pulsar **2** reemplaza a
 | Mantener 1, pulsar 2 y soltar | Play / stop (también el botón PAUSE). En SONG, MIX y GAME suena la canción; en el resto, el patrón |
 | Mantener 1 y 2, izquierda / derecha | Cambiar de pestaña |
 | Mantener 1 y 2, arriba / abajo | Cambiar de patrón (A1 a D8) |
-| Toque corto de 1 | SEQ y TRK: silenciar la pista. MIX: solo. Shooter, resultado y ABOUT: menú |
+| Toque corto de 1 | SEQ, TRK y ROL: silenciar la pista. MIX: solo. Shooter, resultado y ABOUT: menú |
 
 Cualquier botón salta la pantalla de inicio.
 
@@ -194,6 +219,7 @@ Cualquier botón salta la pantalla de inicio.
 |---|---|---|
 | SEQ | Poner o quitar el paso | Batería: acento. Melodía: nota (arriba/abajo) y octava (izquierda/derecha) |
 | TRK | Nota, OFF, vacío | Cambiar nota, instrumento, efecto o parámetro |
+| ROL | Nota en el cursor. Sobre la misma nota: OFF y después vacío | Arriba/abajo: instrumento. Izquierda/derecha: pista |
 | SYN | Escuchar el instrumento. Hay dos páginas: 0-7 y 8-F | Cambiar el valor |
 | MIX | Silenciar. Izquierda / derecha: volumen | |
 | SONG | COPY, PASTE o terminar la canción en esa posición | Cambiar el valor (izquierda/derecha: de a 8) |
@@ -201,9 +227,13 @@ Cualquier botón salta la pantalla de inicio.
 | GAME | Shooter: disparar. Racer: acelerar | Racer: 1 frena, abajo + 1 sale |
 
 En TRK, una barra sigue al paso que suena, una luz al lado del nombre de cada columna parpadea con cada nota, y cada número de instrumento tiene su color.
+SEQ y MIX tienen una segunda página de batería: rim, cencerro, dos congas, shaker, crash, ride y clave. Se pasa llevando el cursor más allá de la última fila o de la primera.
+Si dos golpes que usan el mismo canal caen en el mismo paso, suena uno: el kick y el snare tienen prioridad.
+En ROL, el color del nombre de la nota cambia con la octava, y la línea gris muestra cuánto dura cada nota.
+La pantalla acorta los nombres de las últimas pestañas: SNG es SONG, DEM es DEMO y GAM es GAME.
 En GAME, la tercera opción, ABOUT, muestra la versión, los créditos y las direcciones para donar y de GitHub.
 
-En Bottle Shooter, cada nivel tiene su cuarto en penumbra: son seis, y después se repiten. Cuatro personajes se turnan para cruzar: uno de rastas y una chica, los dos con auriculares, un hombre con su perro y un nene corriendo.
+En Bottle Shooter, cada nivel tiene su cuarto en penumbra: son seis, y después se repiten. Siete personajes se turnan para cruzar: uno de rastas y una chica, los dos con auriculares, un hombre con su perro, un nene corriendo, y un ninja, un luchador y una karateca con su boombox.
 
 ### Sonido FM
 
@@ -231,6 +261,15 @@ Las 14 demos: techno, drum n bass, chiptune, synthwave, acid, house, cumbia, jef
 - **Copiar y pegar** patrones está en la pestaña SONG.
 - **Bottle Racer** usa interrupciones de línea, pasto en franjas y 16 colores por tile.
 - Las canciones guardadas en NES no son compatibles.
+
+### Tus propias demos
+
+1. Compón en la ROM con Mesen, y pon en la pestaña SONG todos los patrones que uses.
+2. Guarda un estado con Shift+F1, sin cerrar Mesen: queda en su carpeta `SaveStates`, como `bottlebeats_1.mss`. De Shift+F1 a Shift+F7 hay siete lugares, uno por canción. También sirve el `.sav` de la carpeta `Saves`, que se escribe al cerrar Mesen. En RetroArch usa el núcleo Genesis Plus GX, pon su opción YM2413 en enabled para oír el FM y pasa el archivo `.srm`; los estados de RetroArch no sirven.
+3. `python tools/sav2demo.py bottlebeats_1.mss` describe la canción sin escribir nada; con un título de hasta 17 letras, `python tools/sav2demo.py bottlebeats_1.mss "MI TEMA"`, la agrega a `demos/`.
+4. `python tools/build.py` arma la ROM con todas en la pestaña DEMO.
+
+Una demo lleva hasta 8 instrumentos propios. Pasadas unas 4 demos nuevas, la ROM crece a 256 KB; el máximo es 62 en total.
 
 ### Compilar y probar
 

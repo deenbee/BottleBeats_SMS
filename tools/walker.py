@@ -1,5 +1,6 @@
 """Los que cruzan los cuartos de Bottle Shooter, de a uno y por turno: el de rastas y auriculares, con la panza fuera
-de la remera; una chica de pollera y auriculares; un hombre que pasea al perro, y un nene corriendo.
+de la remera; una chica de pollera y auriculares; un hombre que pasea al perro; un nene corriendo, y tres con su
+boombox: un ninja, un luchador enmascarado y una karateca.
 
 24x48 puntos, van hacia la derecha: el cuerpo (24x32) y dos posiciones de piernas (24x16). El perro, 24x16 mas adelante.
 """
@@ -14,7 +15,10 @@ OUT, HAIR, SHIRT, PANTS, PHONE, SHOE, SKIN = 5, 9, 11, 13, 14, 15, 10
 COLORS = [{OUT: (0, 0, 0), HAIR: (1, 1, 0), SHIRT: (1, 1, 2), PANTS: (0, 1, 1), PHONE: (2, 2, 2), SHOE: (1, 1, 1)},
           {OUT: (0, 0, 0), HAIR: (1, 0, 0), SHIRT: (2, 1, 1), PANTS: (1, 0, 1), PHONE: (2, 2, 2), SHOE: (1, 1, 1)},
           {OUT: (0, 0, 0), HAIR: (1, 1, 1), SHIRT: (0, 1, 1), PANTS: (1, 0, 0), PHONE: (2, 2, 1), SHOE: (1, 1, 0)},
-          {OUT: (0, 0, 0), HAIR: (1, 0, 0), SHIRT: (2, 2, 1), PANTS: (0, 1, 1), PHONE: (1, 1, 2), SHOE: (2, 2, 2)}]
+          {OUT: (0, 0, 0), HAIR: (1, 0, 0), SHIRT: (2, 2, 1), PANTS: (0, 1, 1), PHONE: (1, 1, 2), SHOE: (2, 2, 2)},
+          {OUT: (0, 0, 0), HAIR: (2, 0, 0), SHIRT: (0, 0, 1), PANTS: (0, 1, 1), PHONE: (2, 2, 2), SHOE: (1, 1, 1)},
+          {OUT: (0, 0, 0), HAIR: (0, 1, 2), SHIRT: (2, 2, 0), PANTS: (1, 0, 1), PHONE: (2, 2, 2), SHOE: (1, 1, 1)},
+          {OUT: (0, 0, 0), HAIR: (1, 0, 0), SHIRT: (2, 2, 2), PANTS: (2, 0, 0), PHONE: (1, 2, 2), SHOE: (1, 1, 1)}]
 Y, X = np.mgrid[0:48, 0:24]
 
 
@@ -178,9 +182,112 @@ def kid_legs(step):
     return outline(p)[32:]
 
 
+def boombox(p, x, y):
+    """Radio de 14x9 con dos parlantes, casetera y manija."""
+    p[y - 4, x + 2:x + 12] = p[y - 4:y, x + 2] = p[y - 4:y, x + 11] = OUT
+    p[y - 1:y + 10, x - 1:x + 15] = OUT
+    p[y:y + 9, x:x + 14] = PHONE
+    for cx in (x + 2.5, x + 10.5):
+        p[oval(cx, y + 5, 2.1, 2.6)] = OUT
+        p[oval(cx, y + 5, .8, 1.1)] = SHOE
+    p[y + 1, x + 1:x + 13] = SHOE
+    p[y + 4:y + 6, x + 6:x + 8] = OUT
+
+
+def ninja_body():
+    p = np.zeros((48, 24), int)
+    p[(Y >= 16) & (Y < 32) & (abs(X - 13) <= 5.2 - (Y > 22) * .8)] = SHIRT
+    p[line(11, 17, 17, 28, .7)] = PANTS                                     # solapa y cinturon
+    p[27:29, 9:18] = HAIR
+    p[oval(15, 9, 5, 5.6)] = SHIRT                                          # capucha con la ranura de los ojos
+    p[8:11, 14:20] = SKIN
+    p[9, 17] = OUT
+    p[5:7, 10:20] = HAIR                                                    # vincha
+    p[line(16, 20, 19, 25, 1.7) | line(19, 25, 21, 21, 1.4)] = PANTS        # brazos
+    p[line(9, 21, 7, 20, 1.6)] = PANTS
+    p[line(21, 20, 21, 19, 1)] = SKIN
+    q = outline(p)
+    boombox(q, 1, 10)                                                       # al hombro
+    q[18:21, 5:8] = SKIN
+    return q[:32]
+
+
+def ninja_legs(step):
+    p = np.zeros((48, 24), int)
+    for a, b in (((11, 7), (15, 18)) if step else ((13, 13),)):
+        p[line(a, 32, b, 42, 2.6 if step else 3.2)] = SHIRT
+        p[line(b - 1, 39, b + 1, 39, 1.6)] = SHOE                           # vendas
+        p[line(b, 45, b + 3, 45, 1.2)] = PANTS
+    p[:32] = 0
+    return outline(p)[32:]
+
+
+def wrestler_body():
+    p = np.zeros((48, 24), int)
+    p[line(8, 17, 4, 30, 2.6) | line(8, 17, 7, 30, 2.4)] = HAIR             # capa
+    p[oval(13, 21, 7, 6.4)] = SKIN                                          # torso ancho
+    p[(Y >= 24) & (Y < 30) & (abs(X - 13) <= 4.6)] = SKIN
+    p[21, 12:19] = OUT
+    p[25:28, 14] = OUT
+    p[29:32, 8:19] = PANTS
+    p[28:30, 8:19] = SHIRT                                                  # cinturon de campeon
+    p[27:31, 13:17] = SHIRT
+    p[oval(15, 9, 5, 5.6)] = HAIR                                           # mascara
+    p[line(14, 3, 14, 8, .9)] = SHIRT
+    p[oval(17.5, 8.5, 2, 1.7)] = SHIRT
+    p[8:10, 17:19] = OUT
+    p[12:14, 17:20] = SKIN
+    p[13, 17:20] = OUT
+    p[line(17, 19, 20, 25, 2.1) | line(20, 25, 22, 22, 1.6)] = SKIN
+    p[line(8, 21, 6, 19, 1.8)] = SKIN
+    q = outline(p)
+    boombox(q, 1, 9)
+    q[17:20, 5:8] = SKIN
+    return q[:32]
+
+
+def wrestler_legs(step):
+    p = np.zeros((48, 24), int)
+    for a, b in (((11, 7), (15, 18)) if step else ((13, 13),)):
+        p[line(a, 33, b, 39, 2.5 if step else 3.4)] = SKIN
+        p[line(b, 40, b, 43, 2)] = HAIR                                     # botas
+        p[line(b, 45, b + 3, 45, 1.3)] = HAIR
+    p[(Y < 35) & (abs(X - 13) <= 5)] = PANTS
+    p[:32] = 0
+    return outline(p)[32:]
+
+
+def karate_body():
+    p = np.zeros((48, 24), int)
+    p[line(8, 7, 3, 17, 1.8)] = HAIR                                        # cola de caballo
+    head(p, 11, 9, (Y < 6) | (X < 8))
+    p[5:7, 6:16] = PANTS                                                    # vincha
+    p[(Y >= 16) & (Y < 32) & (abs(X - 11) <= 4.6 + (Y > 27) * .8)] = SHIRT
+    p[line(9, 16, 13, 24, .5) | line(14, 16, 11, 23, .5)] = OUT
+    p[25:27, 6:17] = OUT                                                    # cinturon negro
+    p[line(12, 26, 13, 30, .7)] = OUT
+    q = outline(p)
+    boombox(q, 9, 23)                                                       # colgado de la mano
+    q[line(9, 18, 14, 20, 2.3)] = OUT
+    q[line(9, 18, 14, 20, 1.6)] = SHIRT
+    q[19:21, 15:18] = SKIN
+    return q[:32]
+
+
+def karate_legs(step):
+    p = np.zeros((48, 24), int)
+    for a, b in (((9, 6), (13, 16)) if step else ((11, 11),)):
+        p[line(a, 32, b, 41, 2.8 if step else 3.5)] = SHIRT
+        p[line(b, 45, b + 3, 45, 1.2) | line(b, 43, b, 45, .9)] = SKIN      # descalza
+    p[:32] = 0
+    return outline(p)[32:]
+
+
 # cuerpo, piernas y perro; velocidad en medios puntos por cuadro
 CAST = [((body(), legs(1), legs(0)), 1), ((girl_body(), girl_legs(1), girl_legs(0)), 1),
-        ((man_body(), legs(1), legs(0), dog(1), dog(0)), 1), ((kid_body(), kid_legs(1), kid_legs(0)), 2)]
+        ((man_body(), legs(1), legs(0), dog(1), dog(0)), 1), ((kid_body(), kid_legs(1), kid_legs(0)), 2),
+        ((ninja_body(), ninja_legs(1), ninja_legs(0)), 1), ((wrestler_body(), wrestler_legs(1), wrestler_legs(0)), 1),
+        ((karate_body(), karate_legs(1), karate_legs(0)), 1)]
 SLOT = 36                                       # lugar en la memoria de video: el del que mas tiles usa
 
 

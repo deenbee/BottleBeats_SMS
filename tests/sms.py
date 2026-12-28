@@ -125,6 +125,7 @@ def forget(name):
 class Sms:
     def __init__(self, psg=False, splash=False):
         self.t, self.ev, self.psg, self.names = 8, {}, psg, []
+        self.at = 0
         if not splash:                                                  # salta la pantalla de inicio con el boton 2
             self.key("A").wait(36).key("").wait(50)
 
@@ -165,8 +166,11 @@ class Sms:
 
     def tab(self, n):
         """Avanza (o retrocede) n pestanas."""
+        # sin contar ROL, que esta entre TRK y SYN
         for _ in range(abs(n)):
-            self.press("S+R" if n > 0 else "S+L").wait(20)
+            to = (self.at + (1 if n > 0 else -1)) % 7
+            self.press(*["S+R" if n > 0 else "S+L"] * (2 if {self.at, to} == {1, 2} else 1)).wait(20)
+            self.at = to
         return self
 
     def read(self, name, addr, size=1):

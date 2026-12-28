@@ -14,6 +14,7 @@ vph:       .res 11         ; cuadros de retencion del pico
 vdirty:    .res 11
 vscan:     .res 1
 vq_n:      .res 1
+vdum:      .res 1          ; nivel de las filas que no se ven
 vq:        .res 12         ; direcciones en la tabla de nombres
 .code
 
@@ -22,15 +23,14 @@ u_mix:
   and B_U+B_D
   jr z,@a
   ld bc,0*256+10
-  call move
+  call lane_move
 @a:
   ld a,(new)
   rla
   jp c,toggle_mute
   ld a,(cury+6)
   ld c,a
-  ld hl,s_mix
-  rst $08
+  call mix_row
   ld b,a
   ld a,(new)
   rra                      ; derecha
@@ -56,7 +56,8 @@ u_mix:
 
 ; silencia todo menos esta pista; si ya estaba asi, devuelve todas
 mix_solo:
-  ld de,$FF07              ; D = bateria, E = melodia
+  ld de,$FF07              ; D = bateria, E = melodia, C = segunda pagina de bateria
+  ld c,d
   ld a,(cury+6)
   cp 8
   jr nc,@sm
@@ -64,6 +65,11 @@ mix_solo:
   rst $08
   cpl
   ld d,a
+  ld a,(drpg)
+  or a
+  jr z,@sc
+  ld c,d
+  ld d,$FF
   jr @sc
 @sm:
   sub 8
@@ -78,12 +84,18 @@ mix_solo:
   ld a,(mute_m)
   cp e
   jr nz,@ss
+  ld a,(mute_x)
+  cp c
+  jr nz,@ss
   ld de,0
+  ld c,d
 @ss:
   ld a,d
   ld (mute_d),a
   ld a,e
   ld (mute_m),a
+  ld a,c
+  ld (mute_x),a
   jp all_dirty
 
 ; ------------------------------------------------------------
@@ -100,8 +112,7 @@ b_mix:
   ld (col),a
   ld a,(tmp1)
   ld c,a
-  ld hl,s_mix
-  rst $08
+  call mix_row
   xor 15
   ld b,a
   ld a,7
@@ -114,8 +125,7 @@ b_mix:
 vu_put:
   push hl
   ld a,c
-  ld hl,s_mix
-  rst $08
+  call mix_row
   xor 15
   ld d,a                   ; D = columna de la perilla
   ld a,c
@@ -166,6 +176,28 @@ vu_put:
   ret
 
 ; ------------------------------------------------------------
+; HL = nivel de la fila A del motor en la pantalla, o vdum si esta en la otra pagina
+vin_at:
+  ld hl,drpg
+  cp 11
+  jr c,@a
+  sub 11
+  bit 0,(hl)
+  jr nz,@in
+@no:
+  ld hl,vdum
+  ret
+@a:
+  bit 0,(hl)
+  jr nz,@no
+@in:
+  ld hl,vin
+  add a,l
+  ld l,a
+  ret nc
+  inc h
+  ret
+
 ; Balistica y cola de dibujo, una vez por cuadro
 vu_frame:
   ld a,(scr)
@@ -181,27 +213,31 @@ vu_frame:
   ld a,(fm_on)
   or a
   jr nz,@fm
-  ld a,(n_on)
-  or a
-  jr z,@nt
-  ld a,(n_lane)
-  ld hl,vin
-  rst $08
-  ld a,(n_vol)
-  ld (hl),a
-@nt:
+  call @nt
   ld a,(t_on)
   or a
   jr z,@bass
-  ld a,(t_lane)
-  ld hl,vin
-  rst $08
-  ld b,a
-  ld a,(t_vol)
-  cp b
-  jr c,@syn
-  ld (hl),a
   jr @syn                  ; la bateria le quita el tono 3 al bajo
+@nt:                       ; canales de ruido y de tono
+  ld a,(n_on)
+  or a
+  jr z,@tt
+  ld a,(n_lane)
+  call vin_at
+  ld a,(n_vol)
+  ld (hl),a
+@tt:
+  ld a,(t_on)
+  or a
+  ret z
+  ld a,(t_lane)
+  call vin_at
+  ld a,(t_vol)
+@max:
+  cp (hl)
+  ret c
+  ld (hl),a
+  ret
 @fm:                       ; en FM cada golpe tiene su canal: nivel del golpe, que cae solo
   ld hl,fm_lvl
   ld de,vin
@@ -216,6 +252,23 @@ vu_frame:
   inc hl
   inc de
   djnz @d
+  ld a,(drpg)
+  or a
+  jr z,@bass
+  ld hl,vin                ; la segunda pagina suena por los canales comunes
+  ld b,8
+@d1:
+  ld (hl),0
+  inc hl
+  djnz @d1
+  call @nt
+  ld a,(x_on)
+  or a
+  jr z,@bass
+  ld a,(x_lane)
+  call vin_at
+  ld a,(x_vol)
+  call @max
 @bass:
   ld a,(V0+VOL)
   ld (vin+8),a
